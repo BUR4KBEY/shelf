@@ -8,7 +8,7 @@ import { Entry } from "@/components/Entry";
 import { Settings } from "@/components/Settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api, errorText, nameOf, openUrl, type DocDetail } from "@/lib/api";
+import { api, errorText, linkRef, nameOf, openUrl, type DocDetail } from "@/lib/api";
 import { byDay } from "@/lib/feed";
 import { ago, dayName, plural, size } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -100,7 +100,7 @@ export const DocView = memo(function DocView({ id, colorOf, onChanged }: { id: s
             <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 sm:py-2 sm:pr-2 sm:pl-4">
               <a href={openUrl(d)} target="_blank" rel="noopener noreferrer" className={cn(focusRing, "min-w-0 flex-[1_1_16rem] truncate text-[0.9375rem] font-semibold underline-offset-4 hover:underline")}>
                 <span className="font-normal text-muted-foreground">{new URL(d.url).host}/view/</span>
-                {d.slug ?? d.id}
+                {linkRef(d)}
               </a>
               <div className="flex gap-2 max-sm:w-full">
                 <Button className="max-sm:flex-1" onClick={() => copy(d.url)}>
@@ -120,7 +120,7 @@ export const DocView = memo(function DocView({ id, colorOf, onChanged }: { id: s
             <h2 className={heading}>Settings</h2>
             <div className="rounded-xl border bg-card p-4">
               {/* Remounts when the saved settings change, but not when a new version arrives, so unsaved edits survive an upload. */}
-              <Settings key={[d.title, d.slug, d.locked, d.expiresAt, d.space, d.project].join("\n")} d={d} onChanged={changed} onDeleted={() => (location.hash = "#/")} />
+              <Settings key={[d.title, d.slug, d.name, d.locked, d.expiresAt, d.space, d.project].join("\n")} d={d} onChanged={changed} onDeleted={() => (location.hash = "#/")} />
             </div>
           </section>
 

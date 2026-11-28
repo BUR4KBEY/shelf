@@ -11,7 +11,7 @@ import { Settings } from "@/components/Settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { api, errorText, nameOf, openUrl, type Activity, type Doc } from "@/lib/api";
+import { api, errorText, linkRef, nameOf, openUrl, type Activity, type Doc } from "@/lib/api";
 import { byDay } from "@/lib/feed";
 import { clock, dayName, longDate, plural, size } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -50,7 +50,7 @@ export const FeedView = memo(function FeedView({ docs, uploads, colorOf, onChang
     () =>
       uploads.filter((u) => {
         const d = byId.get(u.docId);
-        return d && (space === "*" || d.space === space) && (project === "*" || d.project === project) && keep(d) && [d.title, d.slug, d.id, d.project, u.message].some((s) => s?.toLowerCase().includes(q));
+        return d && (space === "*" || d.space === space) && (project === "*" || d.project === project) && keep(d) && [d.title, d.slug, d.name, d.id, d.project, u.message].some((s) => s?.toLowerCase().includes(q));
       }),
     [uploads, byId, space, project, keep, q],
   );
@@ -197,7 +197,7 @@ export const FeedView = memo(function FeedView({ docs, uploads, colorOf, onChang
             </Button>
           </div>
 
-          {shown.length === 0 && <p className="pt-4 text-muted-foreground">{q ? `No upload has “${query.trim()}” in its doc's title, slug, id or project, or in its message.` : "No uploads match this filter."}</p>}
+          {shown.length === 0 && <p className="pt-4 text-muted-foreground">{q ? `No upload has “${query.trim()}” in its doc's title, link, id or project, or in its message.` : "No uploads match this filter."}</p>}
 
           {listed.map(({ day, count, entries }) => (
             <section key={day} aria-label={dayName(day)} className="flex flex-col gap-3">
@@ -316,7 +316,7 @@ const Upload = memo(function Upload({ id, head, older, d, color, open, checked, 
           </div>
           <a href={openUrl(d)} target="_blank" rel="noopener noreferrer" className={cn(focusRing, "flex max-w-56 items-center gap-1 text-[0.8125rem] text-muted-foreground hover:underline")}>
             <span className="truncate">
-              /view/<span className="font-medium text-foreground">{d.slug ?? d.id}</span>
+              /view/<span className="font-medium text-foreground">{linkRef(d)}</span>
             </span>
             <ExternalLink className="size-3 shrink-0" aria-hidden />
             <span className="sr-only">(opens in a new tab)</span>
@@ -339,7 +339,7 @@ const Upload = memo(function Upload({ id, head, older, d, color, open, checked, 
         )}
         <Slide open={open}>
           <div data-settings className="mt-3 border-t border-(--k)/30 pt-3.5">
-            <Settings key={[d.title, d.slug, d.locked, d.expiresAt, d.space, d.project].join("\n")} d={d} onChanged={onChanged} onDeleted={() => setOpen(null)} />
+            <Settings key={[d.title, d.slug, d.name, d.locked, d.expiresAt, d.space, d.project].join("\n")} d={d} onChanged={onChanged} onDeleted={() => setOpen(null)} />
           </div>
         </Slide>
       </>
