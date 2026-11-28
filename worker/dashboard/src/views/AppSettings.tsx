@@ -153,13 +153,13 @@ function SlugForm({ saved, onSaved }: { saved: AppSettings; onSaved: (s: AppSett
   return (
     <form onSubmit={submit} className="grid grid-cols-1 gap-x-4 gap-y-4 rounded-xl border bg-card p-4 sm:grid-cols-2">
       <Field label="Longest slug allowed" htmlFor="f-max-slug">
-        <Input id="f-max-slug" type="number" inputMode="numeric" min={Number(idLen) || 8} max={128} step={1} value={max} onChange={(e) => setMax(e.target.value)} required aria-describedby="f-max-slug-hint" />
-        <Hint id="f-max-slug-hint">Up to 128 characters, and no fewer than the random part of new links. No upload or change can set a longer slug or name link. Docs that already have a longer one keep it.</Hint>
+        <Input id="f-max-slug" type="number" inputMode="numeric" min={(Number(idLen) || 8) + 2} max={128} step={1} value={max} onChange={(e) => setMax(e.target.value)} required aria-describedby="f-max-slug-hint" />
+        <Hint id="f-max-slug-hint">Up to 128 characters. Caps any slug, and the whole of a name link (words and random part). Docs that already have a longer one keep it.</Hint>
       </Field>
-      <Field label="Random part of new links" htmlFor="f-id-length">
-        <Input id="f-id-length" type="number" inputMode="numeric" min={8} max={Number(max) || 128} step={1} value={idLen} onChange={(e) => setIdLen(e.target.value)} required aria-describedby="f-id-length-hint" />
+      <Field label="Shortest random part" htmlFor="f-id-length">
+        <Input id="f-id-length" type="number" inputMode="numeric" min={8} max={(Number(max) || 128) - 2} step={1} value={idLen} onChange={(e) => setIdLen(e.target.value)} required aria-describedby="f-id-length-hint" />
         <Hint id="f-id-length-hint">
-          Characters in a new doc's id, which is also the random end of a name link. From 8 up to the longest slug. 12 is the default; fewer are easier to guess, since anyone with a link needs no password. Existing docs keep theirs.
+          A doc uploaded with a name gets the rest of the longest slug as random characters, so its link is always full length; one without a name gets this many. From 8, leaving at least a character for a name. Fewer are easier to guess, since anyone with a link needs no password. Existing docs keep theirs.
         </Hint>
       </Field>
       <div className="sm:col-span-2">
