@@ -239,8 +239,9 @@ describe("names", () => {
 
   it("refuses bad names, and slugs that look like another doc's name link", async () => {
     const a = await publish({ "b.html": "bad names" });
-    for (const name of ["-plan", "plan-", "q3_plan", "", "x".repeat(49)]) expect((await patch(a.id, { name })).status).toBe(400);
-    expect((await patch(a.id, { name: "x".repeat(48) })).status).toBe(200);
+    // With the default 48-char cap and a 12-char id, `<name>-<id>` leaves 35 chars for the name.
+    for (const name of ["-plan", "plan-", "q3_plan", "", "x".repeat(36)]) expect((await patch(a.id, { name })).status).toBe(400);
+    expect((await patch(a.id, { name: "x".repeat(35) })).status).toBe(200);
     // Readers would get `a` there, never the slug's doc.
     const b = await publish({ "s.html": "slugged" });
     expect((await patch(b.id, { slug: `fake-${a.id}`, password: "hunter22" })).status).toBe(409);
@@ -779,11 +780,11 @@ describe("dashboard", () => {
 
   it("gives new docs the default expiry unless the push names one", async () => {
     const setDefault = (defaultExpires: string | null) => dash("/dashboard/api/settings", { method: "PATCH", headers: sameOrigin, body: JSON.stringify({ defaultExpires }) });
-    expect(await (await dash("/dashboard/api/settings")).json()).toEqual({ defaultExpires: null, maxExpires: "30d", isolateSpaces: true, maxSlugLength: 48, viewStats: false, linkPreviews: false, credit: true });
+    expect(await (await dash("/dashboard/api/settings")).json()).toEqual({ defaultExpires: null, maxExpires: "30d", isolateSpaces: true, maxSlugLength: 48, idLength: 12, viewStats: false, linkPreviews: false, credit: true });
     expect((await setDefault("soon")).status).toBe(400);
     expect((await api("/api/settings")).status).toBe(404); // an API key can't change it
     try {
-      expect(await (await setDefault("7d")).json()).toEqual({ defaultExpires: "7d", maxExpires: "30d", isolateSpaces: true, maxSlugLength: 48, viewStats: false, linkPreviews: false, credit: true });
+      expect(await (await setDefault("7d")).json()).toEqual({ defaultExpires: "7d", maxExpires: "30d", isolateSpaces: true, maxSlugLength: 48, idLength: 12, viewStats: false, linkPreviews: false, credit: true });
       const before = Date.now();
       expect((await publish({ "d1.html": "default" })).expiresAt).toBeGreaterThanOrEqual(before + 7 * 86_400_000);
       expect((await publish({ "d2.html": "forever" }, { expires: null })).expiresAt).toBeNull();
@@ -802,14 +803,14 @@ describe("dashboard", () => {
     try {
       expect((await publish({ "m1.html": "30d" }, { expires: "30d" })).expiresAt).not.toBeNull();
       for (const bad of [null, "0", "0d", "soon"]) expect((await patchApp({ maxExpires: bad })).status).toBe(400);
-      expect(await (await patchApp({ maxExpires: "90d" })).json()).toEqual({ defaultExpires: null, maxExpires: "90d", isolateSpaces: true, maxSlugLength: 48, viewStats: false, linkPreviews: false, credit: true });
+      expect(await (await patchApp({ maxExpires: "90d" })).json()).toEqual({ defaultExpires: null, maxExpires: "90d", isolateSpaces: true, maxSlugLength: 48, idLength: 12, viewStats: false, linkPreviews: false, credit: true });
       expect((await publish({ "m2.html": "60d" }, { expires: "60d" })).expiresAt).toBeGreaterThan(Date.now() + 59 * 86_400_000);
       expect((await pushManifest({ files: [{ path: "m3.html", sha256: await sha256Hex("91d") }], expires: "91d" })).status).toBe(400);
       // The default can't outgrow the max, from either side.
       expect((await patchApp({ defaultExpires: "14d", maxExpires: "7d" })).status).toBe(400);
-      expect(await (await patchApp({ defaultExpires: "14d" })).json()).toEqual({ defaultExpires: "14d", maxExpires: "90d", isolateSpaces: true, maxSlugLength: 48, viewStats: false, linkPreviews: false, credit: true });
+      expect(await (await patchApp({ defaultExpires: "14d" })).json()).toEqual({ defaultExpires: "14d", maxExpires: "90d", isolateSpaces: true, maxSlugLength: 48, idLength: 12, viewStats: false, linkPreviews: false, credit: true });
       expect((await patchApp({ maxExpires: "7d" })).status).toBe(400);
-      expect(await (await patchApp({ defaultExpires: "0" })).json()).toEqual({ defaultExpires: null, maxExpires: "90d", isolateSpaces: true, maxSlugLength: 48, viewStats: false, linkPreviews: false, credit: true });
+      expect(await (await patchApp({ defaultExpires: "0" })).json()).toEqual({ defaultExpires: null, maxExpires: "90d", isolateSpaces: true, maxSlugLength: 48, idLength: 12, viewStats: false, linkPreviews: false, credit: true });
       const { id } = await publish({ "m4.html": "patch" });
       await patchApp({ maxExpires: "1d" });
       expect((await api(`/api/docs/${id}`, { method: "PATCH", body: JSON.stringify({ expires: "2d" }) })).status).toBe(400);
@@ -836,10 +837,35 @@ describe("dashboard", () => {
       const unlocked = await get(`/view/${long}/unlock`, { method: "POST", body: new URLSearchParams({ password: "hunter22" }) });
       expect(unlocked.status).toBe(303);
       expect((await api(`/api/docs/${long}`)).status).toBe(200);
-      await patchApp({ maxSlugLength: 3 });
-      expect((await withSlug("abcd")).status).toBe(400);
+      // The cap can't drop under the random part of new links, which is 12 unless changed.
+      expect((await patchApp({ maxSlugLength: 11 })).status).toBe(400);
+      await patchApp({ idLength: 8, maxSlugLength: 8 });
+      expect((await withSlug("abcdefghi")).status).toBe(400);
     } finally {
-      await patchApp({ maxSlugLength: 48 });
+      await patchApp({ maxSlugLength: 48, idLength: 12 });
+    }
+  });
+
+  it("gives new docs ids of the owner's length, from 8 up to the slug cap", async () => {
+    const patchApp = (body: object) => dash("/dashboard/api/settings", { method: "PATCH", headers: sameOrigin, body: JSON.stringify(body) });
+    try {
+      for (const bad of [7, 129, 10.5, "12", null]) expect((await patchApp({ idLength: bad })).status).toBe(400);
+      expect((await patchApp({ idLength: 49 })).status).toBe(400); // over the 48-char slug cap
+      expect(await (await patchApp({ idLength: 8 })).json()).toMatchObject({ idLength: 8 });
+      const short = await publish({ "id8.html": "short id" }, { name: "short" });
+      expect(short.id).toMatch(/^[0-9a-z]{8}$/);
+      expect(short.url).toBe(`${BASE}/view/short-${short.id}`);
+      expect(await (await get(`/view/other-${short.id}`)).text()).toBe("short id");
+      // A longer id leaves less room for the name: 48 - 40 - 1 = 7 chars.
+      await patchApp({ idLength: 40 });
+      const long = await publish({ "id40.html": "long id" });
+      expect(long.id).toMatch(/^[0-9a-z]{40}$/);
+      expect((await api(`/api/docs/${long.id}`, { method: "PATCH", body: JSON.stringify({ name: "eightchr" }) })).status).toBe(400);
+      expect(await (await api(`/api/docs/${long.id}`, { method: "PATCH", body: JSON.stringify({ name: "sevench" }) })).json()).toMatchObject({ url: `${BASE}/view/sevench-${long.id}` });
+      // Existing docs keep their ids.
+      expect((await get(`/view/${short.id}`)).status).toBe(200);
+    } finally {
+      await patchApp({ idLength: 12 });
     }
   });
 

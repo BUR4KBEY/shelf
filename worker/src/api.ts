@@ -4,12 +4,12 @@ import { docId, json, sha256Hex } from "./util";
 export const SHA = /^[0-9a-f]{64}$/;
 export const SLUG = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 export const SLUG_LIMIT = 128; // the longest slug length the owner may allow
-/** The longest name: `<name>-<id>` stays within the 64 chars a push `ref` may have. */
-export const NAME_LIMIT = 48;
+/** The shortest random part the owner may choose for new links: 8 base36 chars ≈ 41 bits. */
+export const ID_MIN = 8;
 /** An id docId() made; only those can end a name link. */
-export const NAMEABLE_ID = /^[a-z0-9]{12}$/;
+export const NAMEABLE_ID = /^[a-z0-9]{8,}$/;
 /** The id a name link `<name>-<id>` ends with, or null. The words before it are never checked, so a rename keeps old links working. */
-const idOf = (ref: string) => /-([a-z0-9]{12})$/.exec(ref)?.[1] ?? null;
+const idOf = (ref: string) => /-([a-z0-9]{8,})$/.exec(ref)?.[1] ?? null;
 export const MAX_FILES = 1000;
 const DAY = 86_400_000;
 /** How far back the analytics page goes: a year and the year before it, so a year can be compared with the one before. The sweep drops older view rows. */
@@ -55,11 +55,12 @@ const durationMs = (v: unknown) => {
 /**
  * App-wide settings, set from the dashboard. `defaultExpires` is the expiry a new doc gets when its push doesn't name one
  * (null: never); `maxExpires` is the longest expiry any doc may be given; `isolateSpaces` keeps each API key to its own space's docs;
- * `maxSlugLength` is the longest slug any doc may be given; `viewStats` counts readers opening docs; `linkPreviews` lets chat apps
+ * `maxSlugLength` is the longest slug any doc may be given; `idLength` is how many random chars a new doc's id (the random part of
+ * its links) gets, from ID_MIN up to `maxSlugLength`; `viewStats` counts readers opening docs; `linkPreviews` lets chat apps
  * (Slack, Discord, iMessage…) fetch a doc to show a card for its link; `credit` pins a small "Shared with shelf" badge to the corner of
  * HTML and Markdown docs. Search engines never index anything either way.
  */
-export type AppSettings = { defaultExpires: string | null; maxExpires: string; isolateSpaces: boolean; maxSlugLength: number; viewStats: boolean; linkPreviews: boolean; credit: boolean };
+export type AppSettings = { defaultExpires: string | null; maxExpires: string; isolateSpaces: boolean; maxSlugLength: number; idLength: number; viewStats: boolean; linkPreviews: boolean; credit: boolean };
 
 export async function appSettings(env: Env): Promise<AppSettings> {
   const { results } = await env.DB.prepare("SELECT key, value FROM settings").all<{ key: string; value: string }>();
@@ -69,6 +70,7 @@ export async function appSettings(env: Env): Promise<AppSettings> {
     maxExpires: s.max_expires ?? "30d",
     isolateSpaces: s.isolate_spaces !== "0",
     maxSlugLength: Number(s.max_slug_length ?? 48),
+    idLength: Number(s.id_length ?? 12),
     viewStats: s.view_stats === "1",
     linkPreviews: s.link_previews === "1",
     credit: s.credit !== "0",
@@ -82,7 +84,7 @@ export async function getAppSettings(env: Env): Promise<Response> {
 export async function patchAppSettings(req: Request, env: Env): Promise<Response> {
   const body = (await req.json().catch(() => null)) as { [K in keyof AppSettings]?: unknown } | null;
   if (!body || typeof body !== "object") return json({ error: "JSON object required" }, 400);
-  const { defaultExpires: d, maxExpires: max, isolateSpaces: iso, maxSlugLength: slugMax, viewStats: stats, linkPreviews: previews, credit } = body;
+  const { defaultExpires: d, maxExpires: max, isolateSpaces: iso, maxSlugLength: slugMax, idLength: idLen, viewStats: stats, linkPreviews: previews, credit } = body;
   if (d !== undefined && !isOpt(d, (v) => durationMs(v) >= 0)) {
     return json({ error: "defaultExpires: a duration like 30m, 12h, 7d or 2w; 0 or null for never" }, 400);
   }
@@ -94,16 +96,24 @@ export async function patchAppSettings(req: Request, env: Env): Promise<Response
   if (slugMax !== undefined && !(Number.isInteger(slugMax) && (slugMax as number) >= 3 && (slugMax as number) <= SLUG_LIMIT)) {
     return json({ error: `maxSlugLength: a whole number from 3 to ${SLUG_LIMIT}` }, 400);
   }
+  if (idLen !== undefined && !(Number.isInteger(idLen) && (idLen as number) >= ID_MIN && (idLen as number) <= SLUG_LIMIT)) {
+    return json({ error: `idLength: a whole number from ${ID_MIN} to ${SLUG_LIMIT}` }, 400);
+  }
   const next = await appSettings(env);
   if (d !== undefined) next.defaultExpires = durationMs(d) ? (d as string) : null; // null or a zero duration: never
   if (max !== undefined) next.maxExpires = max as string;
   if (iso !== undefined) next.isolateSpaces = iso;
   if (slugMax !== undefined) next.maxSlugLength = slugMax as number;
+  if (idLen !== undefined) next.idLength = idLen as number;
   if (stats !== undefined) next.viewStats = stats;
   if (previews !== undefined) next.linkPreviews = previews;
   if (credit !== undefined) next.credit = credit;
   if (next.defaultExpires !== null && durationMs(next.defaultExpires) > durationMs(next.maxExpires)) {
     return json({ error: `the default expiry (${next.defaultExpires}) can't be longer than the longest allowed (${next.maxExpires})` }, 400);
+  }
+  // Only when one of the two changes: an older shelf may keep a slug cap under 12, and its other settings must still save.
+  if ((slugMax !== undefined || idLen !== undefined) && next.idLength > next.maxSlugLength) {
+    return json({ error: `the random part of new links (${next.idLength} chars) can't be longer than the longest slug allowed (${next.maxSlugLength})` }, 400);
   }
   const upsert = env.DB.prepare("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2");
   const writes: [string, unknown, string | null][] = [
@@ -111,6 +121,7 @@ export async function patchAppSettings(req: Request, env: Env): Promise<Response
     ["max_expires", max, next.maxExpires],
     ["isolate_spaces", iso, next.isolateSpaces ? "1" : "0"],
     ["max_slug_length", slugMax, String(next.maxSlugLength)],
+    ["id_length", idLen, String(next.idLength)],
     ["view_stats", stats, next.viewStats ? "1" : "0"],
     ["link_previews", previews, next.linkPreviews ? "1" : "0"],
     ["credit", credit, next.credit ? "1" : "0"],
@@ -145,12 +156,14 @@ async function settingsColumns(env: Env, s: Settings, doc: Doc | null, caller: C
   if (typeof s.slug === "string") s.slug = s.slug.toLowerCase();
   if (typeof s.name === "string") s.name = s.name.toLowerCase();
   if (!isOpt(s.title, (v) => typeof v === "string" && v.length <= 200)) return json({ error: "title: up to 200 chars" }, 400);
-  const maxSlug = typeof s.slug === "string" ? (await appSettings(env)).maxSlugLength : 0;
+  const maxSlug = typeof s.slug === "string" || typeof s.name === "string" ? (await appSettings(env)).maxSlugLength : 0;
   if (!isOpt(s.slug, (v) => typeof v === "string" && v.length >= 3 && v.length <= maxSlug && SLUG.test(v))) {
     return json({ error: `slug: 3 to ${maxSlug || "the allowed number of"} chars of a-z, 0-9 and -, not starting or ending with -` }, 400);
   }
-  if (!isOpt(s.name, (v) => typeof v === "string" && v.length <= NAME_LIMIT && SLUG.test(v))) {
-    return json({ error: `name: 1 to ${NAME_LIMIT} chars of a-z, 0-9 and -, not starting or ending with -` }, 400);
+  // A name link `<name>-<id>` fits in the longest slug allowed, as a slug does.
+  const maxName = typeof s.name === "string" ? maxSlug - (doc?.id.length ?? (await appSettings(env)).idLength) - 1 : 0;
+  if (!isOpt(s.name, (v) => typeof v === "string" && v.length <= maxName && SLUG.test(v))) {
+    return json({ error: `name: up to ${Math.max(maxName, 0)} chars of a-z, 0-9 and -, not starting or ending with -, so <name>-<id> fits in ${maxSlug}` }, 400);
   }
   // An imported id may not be one docId() made, and findDoc finds only those at the end of a name link.
   if (s.name && doc && !NAMEABLE_ID.test(doc.id)) return json({ error: "name: this doc's id can't end a name link; publish it again as a new doc" }, 400);
@@ -300,7 +313,7 @@ export async function push(req: Request, env: Env, caller: Caller | null): Promi
   if (!body || !Array.isArray(body.files) || body.files.length === 0 || body.files.length > MAX_FILES) {
     return json({ error: `files: 1 to ${MAX_FILES} entries required` }, 400);
   }
-  if (!isOpt(body.ref, (v) => typeof v === "string" && v.length <= 64) || !isOpt(body.message, (v) => typeof v === "string" && v.length <= 1000)) {
+  if (!isOpt(body.ref, (v) => typeof v === "string" && v.length <= SLUG_LIMIT) || !isOpt(body.message, (v) => typeof v === "string" && v.length <= 1000)) {
     return json({ error: "ref and message must be short strings" }, 400);
   }
   const paths = new Set<string>();
@@ -347,7 +360,7 @@ export async function push(req: Request, env: Env, caller: Caller | null): Promi
   const size = files.reduce((sum, f) => sum + f.size, 0);
   const manifest = await sha256Hex(files.map((f) => `${f.path}\t${f.sha256}`).sort().join("\n"));
   const now = Date.now();
-  const id = doc?.id ?? docId();
+  const id = doc?.id ?? docId((await appSettings(env)).idLength);
 
   const latest = doc && (await env.DB.prepare("SELECT manifest_hash FROM versions WHERE doc_id = ? AND n = ?").bind(id, doc.latest).first<{ manifest_hash: string }>());
   const created = latest?.manifest_hash !== manifest;
