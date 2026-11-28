@@ -139,15 +139,16 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
         <Input id={`${id}title`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder={d.id} autoComplete="off" />
       </Field>
       <Field label="Link name" htmlFor={`${id}name`}>
-        <div className="flex h-9 items-center rounded-lg border border-input px-2.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 sm:h-8 dark:bg-input/30">
+        {/* A label, so a click on the id after the words still focuses the input. */}
+        <label htmlFor={`${id}name`} className="flex h-9 cursor-text items-center rounded-lg border border-input px-2.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 sm:h-8 dark:bg-input/30">
           <span className="shrink-0 text-base text-muted-foreground md:text-sm" aria-hidden>
             /view/
           </span>
-          <input id={`${id}name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={nameRoom} disabled={!nameRoom && !d.name} placeholder={nameRoom ? "q3-plan" : undefined} autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${id}name-hint`} className="h-full min-w-28 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground/70 disabled:cursor-not-allowed md:text-sm" />
-          <span className="min-w-0 truncate text-base text-muted-foreground md:text-sm" aria-hidden>
+          <input id={`${id}name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={nameRoom} disabled={!nameRoom && !d.name} placeholder={nameRoom ? "q3-plan" : undefined} autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${id}name-hint`} style={{ width: `${name.length + 2}ch` }} className="h-full max-w-[75%] min-w-28 shrink-0 bg-transparent text-base outline-none placeholder:text-muted-foreground/70 disabled:cursor-not-allowed md:text-sm" />
+          <span className="min-w-0 flex-1 truncate text-base text-muted-foreground md:text-sm" aria-hidden>
             -{d.id}
           </span>
-        </div>
+        </label>
         <Hint id={`${id}name-hint`}>
           {nameRoom
             ? `Readable words in front of the random id. Up to ${nameRoom} lowercase letters, digits and hyphens, so the whole link fits the longest slug allowed. No password needed, and a new name keeps old links working.`
