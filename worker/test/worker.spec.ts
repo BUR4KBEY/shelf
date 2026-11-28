@@ -214,6 +214,42 @@ describe("folders", () => {
   });
 });
 
+describe("names", () => {
+  const patch = (ref: string, body: object) => api(`/api/docs/${ref}`, { method: "PATCH", body: JSON.stringify(body) });
+
+  it("publishes at <name>-<id> without a password, and only the id decides which doc opens", async () => {
+    const a = await publish({ "n.html": "named" }, { name: "Q3-Plan" });
+    expect(a.url).toBe(`${BASE}/view/q3-plan-${a.id}`);
+    expect(await (await get(`/view/q3-plan-${a.id}`)).text()).toBe("named");
+    // The words are not checked: any words, in any case, open the doc the id names.
+    expect(await (await get(`/view/Other-Words-${a.id.toUpperCase()}`)).text()).toBe("named");
+    expect(await (await api(`/api/docs/x-${a.id}`)).json()).toMatchObject({ id: a.id, name: "q3-plan" });
+    expect(await publish({ "n.html": "named 2" }, { ref: `q3-plan-${a.id}` })).toMatchObject({ id: a.id, version: 2 });
+
+    // A rename changes only the words, so the old link keeps working.
+    expect(await (await patch(a.id, { name: "q4-plan" })).json()).toMatchObject({ url: `${BASE}/view/q4-plan-${a.id}` });
+    expect((await get(`/view/q3-plan-${a.id}`)).status).toBe(200);
+
+    // A password locks every link to the doc; a slug takes over its url.
+    await patch(a.id, { password: "hunter22" });
+    expect((await get(`/view/q4-plan-${a.id}`)).status).toBe(401);
+    expect(await (await get(`/view/q4-plan-${a.id}`, { headers: { "x-doc-password": "hunter22" } })).text()).toBe("named 2");
+    expect(await (await patch(a.id, { slug: "named-plan" })).json()).toMatchObject({ url: `${BASE}/view/named-plan`, name: "q4-plan" });
+  });
+
+  it("refuses bad names, and slugs that look like another doc's name link", async () => {
+    const a = await publish({ "b.html": "bad names" });
+    for (const name of ["-plan", "plan-", "q3_plan", "", "x".repeat(49)]) expect((await patch(a.id, { name })).status).toBe(400);
+    expect((await patch(a.id, { name: "x".repeat(48) })).status).toBe(200);
+    // Readers would get `a` there, never the slug's doc.
+    const b = await publish({ "s.html": "slugged" });
+    expect((await patch(b.id, { slug: `fake-${a.id}`, password: "hunter22" })).status).toBe(409);
+    // An imported id that docId() didn't make can't end a name link.
+    await env.DB.prepare("INSERT INTO docs (id, latest, created_at, updated_at) VALUES ('old-id', 0, 0, 0)").run();
+    expect((await patch("old-id", { name: "plan" })).status).toBe(400);
+  });
+});
+
 describe("slugs and passwords", () => {
   it("refuses a slug without a password", async () => {
     const res = await pushManifest({ slug: "no-pass", files: [{ path: "a", sha256: await sha256Hex("a") }] });
@@ -474,11 +510,11 @@ describe("docs api", () => {
   });
 
   it("changes and deletes many docs in one call, all or nothing", async () => {
-    const a = await publish({ "a.html": "bulk a" });
+    const a = await publish({ "a.html": "bulk a" }, { name: "bulk-a" });
     const b = await publish({ "b.html": "bulk b" }, { slug: "bulk-b", password: "hunter2hunter2" });
     const bulk = (body: object) => api("/api/docs/bulk", { method: "POST", body: JSON.stringify(body) });
 
-    const changed = (await (await bulk({ ids: [a.id, "BULK-B"], favorite: true, project: "Batch" })).json()) as { id: string; favorite: boolean; project: string }[];
+    const changed = (await (await bulk({ ids: [`bulk-a-${a.id}`, "BULK-B"], favorite: true, project: "Batch" })).json()) as { id: string; favorite: boolean; project: string }[];
     expect(changed.map((d) => [d.id, d.favorite, d.project]).sort()).toEqual([[a.id, true, "Batch"], [b.id, true, "Batch"]].sort());
     // A setting that belongs to one doc, and a missing doc, both refuse the whole call.
     expect((await bulk({ ids: [a.id], slug: "nope" })).status).toBe(400);
@@ -979,7 +1015,7 @@ describe("dashboard", () => {
 
   it("imports a backup: same links and passwords with hashes, conflicts skipped or copied, locked docs never public", async () => {
     const space = (await (await dash("/dashboard/api/spaces", { method: "POST", headers: sameOrigin, body: JSON.stringify({ name: "restore" }) })).json()) as { id: string };
-    const locked = await publish({ "secret.html": "<p>s</p>" }, { password: "hunter22", slug: "restore-me", title: "Secret", project: "vault" });
+    const locked = await publish({ "secret.html": "<p>s</p>" }, { password: "hunter22", slug: "restore-me", name: "secret", title: "Secret", project: "vault" });
     await publish({ "secret.html": "<p>s2</p>" }, { ref: locked.id, message: "second" });
     await dash(`/dashboard/api/docs/${locked.id}`, { method: "PATCH", headers: sameOrigin, body: JSON.stringify({ space: space.id, favorite: true }) });
     await dash(`/dashboard/api/docs/${locked.id}/versions`, { method: "PATCH", headers: sameOrigin, body: JSON.stringify({ versions: [1], disabled: true }) });
@@ -1004,7 +1040,7 @@ describe("dashboard", () => {
     expect(restored).toMatchObject({ imported: [locked.id], needPassword: [] });
     expect(await (await get("/view/restore-me", { headers: { "x-doc-password": "hunter22" } })).text()).toBe("<p>s2</p>");
     const back = (await (await dash(`/dashboard/api/docs/${locked.id}`)).json()) as { space: string; project: string | null; favorite: boolean; versions: { n: number; message: string | null; disabled: boolean }[] };
-    expect(back).toMatchObject({ space: space.id, project: "vault", favorite: true, versions: [{ n: 2, message: "second", disabled: false }, { n: 1, disabled: true }] });
+    expect(back).toMatchObject({ space: space.id, project: "vault", name: "secret", favorite: true, versions: [{ n: 2, message: "second", disabled: false }, { n: 1, disabled: true }] });
 
     // Already there: skipped unless copied; a copy gets a new id and loses the taken slug.
     expect(((await (await post("/check", { docs: without.docs })).json()) as { conflicts: string[] }).conflicts).toEqual([locked.id]);
@@ -1015,7 +1051,7 @@ describe("dashboard", () => {
     expect(to).not.toBe(locked.id);
     // Backed up without its hash, the copy stays locked behind a password nobody knows.
     expect((await get(`/view/${to}`, { headers: { "x-doc-password": "hunter22" } })).status).toBe(401);
-    expect(await (await dash(`/dashboard/api/docs/${to}`)).json()).toMatchObject({ slug: null, locked: true });
+    expect(await (await dash(`/dashboard/api/docs/${to}`)).json()).toMatchObject({ slug: null, name: "secret", locked: true });
   });
 
   it("keeps each key to its own space, with the permissions the owner set", async () => {

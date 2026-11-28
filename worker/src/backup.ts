@@ -1,4 +1,4 @@
-import { type Doc, MAX_FILES, SHA, SLUG, SLUG_LIMIT, appSettings, validPath } from "./api";
+import { type Doc, MAX_FILES, NAMEABLE_ID, NAME_LIMIT, SHA, SLUG, SLUG_LIMIT, appSettings, validPath } from "./api";
 import { hashPassword } from "./auth";
 import { docId, json, randomId, sha256Hex } from "./util";
 
@@ -89,6 +89,7 @@ export async function exportShelf(env: Env, space: string | null, passwords: boo
     const manifest = (docs.results as Doc[]).map((d) => ({
       id: d.id,
       slug: d.slug,
+      name: d.name,
       title: d.title,
       locked: d.password_hash !== null,
       ...(passwords && d.password_hash && { passwordHash: d.password_hash }),
@@ -155,6 +156,8 @@ type ImportVersion = { n: number; message: string | null; keyId: string | null; 
 type ImportDoc = {
   id: string;
   slug: string | null;
+  /** Missing in backups made before names existed. */
+  name?: string | null;
   title: string | null;
   locked: boolean;
   passwordHash?: string;
@@ -179,6 +182,7 @@ function docProblem(d: ImportDoc): string | null {
   if (!d || typeof d !== "object" || typeof d.id !== "string" || !DOC_ID.test(d.id)) return "a doc has a bad id";
   const at = `doc ${d.id}`;
   if (d.slug !== null && !(typeof d.slug === "string" && d.slug.length >= 3 && d.slug.length <= SLUG_LIMIT && SLUG.test(d.slug))) return `${at}: bad slug`;
+  if (!(d.name === undefined || d.name === null || (typeof d.name === "string" && d.name.length <= NAME_LIMIT && SLUG.test(d.name) && NAMEABLE_ID.test(d.id)))) return `${at}: bad name`;
   if (d.title !== null && !text(d.title, 200)) return `${at}: bad title`;
   if (typeof d.locked !== "boolean" || typeof d.favorite !== "boolean") return `${at}: locked and favorite must be booleans`;
   if (d.passwordHash !== undefined) {
@@ -331,9 +335,10 @@ export async function importShelf(req: Request, env: Env): Promise<Response> {
         }),
     );
     stmts.push(
-      env.DB.prepare("INSERT INTO docs (id, slug, title, password_hash, favorite, expires_at, latest, created_at, updated_at, space_id, project) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(
+      env.DB.prepare("INSERT INTO docs (id, slug, name, title, password_hash, favorite, expires_at, latest, created_at, updated_at, space_id, project) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(
         id,
         slug,
+        d.name ?? null,
         d.title,
         hash,
         d.favorite ? 1 : 0,

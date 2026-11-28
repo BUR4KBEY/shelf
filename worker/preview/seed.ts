@@ -39,6 +39,7 @@ type SeedDoc = {
   space?: string;
   project?: string;
   slug?: string;
+  name?: string;
   password?: string;
   favorite?: boolean;
   expiresIn?: number;
@@ -111,6 +112,7 @@ const DOCS: SeedDoc[] = [
   {
     title: "Q3 launch plan",
     project: "teams-launch",
+    name: "q3-launch-plan",
     favorite: true,
     messages: ["Draft the launch timeline", "Add the pricing section", "Tighten risks after review", "Move beta to week 3", "Add owner for each workstream", "Final pass"],
     uploads: [...daily(LAPTOP, 0.3, 45, [19, 4]), ...some(null, 2, 20, 1, [10, 6])],
@@ -351,9 +353,10 @@ export async function seed(env: Env) {
     const id = docId();
     made.push({ id, uploads });
     await run(
-      "INSERT INTO docs (id, slug, title, password_hash, favorite, expires_at, latest, created_at, updated_at, space_id, project) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO docs (id, slug, name, title, password_hash, favorite, expires_at, latest, created_at, updated_at, space_id, project) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id,
       d.slug ?? null,
+      d.name ?? null,
       d.title,
       d.password ? await hashPassword(d.password) : null,
       d.favorite ? 1 : 0,

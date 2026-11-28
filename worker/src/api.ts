@@ -4,6 +4,12 @@ import { docId, json, sha256Hex } from "./util";
 export const SHA = /^[0-9a-f]{64}$/;
 export const SLUG = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 export const SLUG_LIMIT = 128; // the longest slug length the owner may allow
+/** The longest name: `<name>-<id>` stays within the 64 chars a push `ref` may have. */
+export const NAME_LIMIT = 48;
+/** An id docId() made; only those can end a name link. */
+export const NAMEABLE_ID = /^[a-z0-9]{12}$/;
+/** The id a name link `<name>-<id>` ends with, or null. The words before it are never checked, so a rename keeps old links working. */
+const idOf = (ref: string) => /-([a-z0-9]{12})$/.exec(ref)?.[1] ?? null;
 export const MAX_FILES = 1000;
 const DAY = 86_400_000;
 /** How far back the analytics page goes: a year and the year before it, so a year can be compared with the one before. The sweep drops older view rows. */
@@ -13,6 +19,7 @@ const UNIT: Record<string, number> = { m: 60_000, h: 3_600_000, d: DAY, w: 7 * D
 export interface Doc {
   id: string;
   slug: string | null;
+  name: string | null;
   title: string | null;
   password_hash: string | null;
   favorite: number;
@@ -25,12 +32,12 @@ export interface Doc {
 }
 
 /**
- * Finds a doc by id or slug, ignoring case: both are stored lowercase. An id wins a tie.
+ * Finds a doc by id, name link or slug, ignoring case: all are stored lowercase. An id wins a tie, then the id a name link ends with.
  * `scope` limits it to one space's docs (null: every space). Expired docs are still returned so the owner can revive them.
  */
 export const findDoc = (env: Env, ref: string, scope: string | null = null) =>
-  env.DB.prepare("SELECT * FROM docs WHERE (id = ?1 OR slug = ?1) AND (?2 IS NULL OR space_id = ?2) ORDER BY id = ?1 DESC LIMIT 1")
-    .bind(ref.toLowerCase(), scope)
+  env.DB.prepare("SELECT * FROM docs WHERE (id = ?1 OR id = ?3 OR slug = ?1) AND (?2 IS NULL OR space_id = ?2) ORDER BY id = ?1 DESC, id = ?3 DESC LIMIT 1")
+    .bind(ref.toLowerCase(), scope, idOf(ref.toLowerCase()))
     .first<Doc>();
 
 export const validPath = (p: string) =>
@@ -119,6 +126,8 @@ export async function patchAppSettings(req: Request, env: Env): Promise<Response
 interface Settings {
   title?: string | null;
   slug?: string | null;
+  /** Readable words in front of the id: `/view/<name>-<id>`. The id stays the secret part, so no password is needed. */
+  name?: string | null;
   password?: string | null;
   expires?: string | null;
   favorite?: boolean;
@@ -134,11 +143,17 @@ interface Settings {
  */
 async function settingsColumns(env: Env, s: Settings, doc: Doc | null, caller: Caller | null): Promise<Record<string, unknown> | Response> {
   if (typeof s.slug === "string") s.slug = s.slug.toLowerCase();
+  if (typeof s.name === "string") s.name = s.name.toLowerCase();
   if (!isOpt(s.title, (v) => typeof v === "string" && v.length <= 200)) return json({ error: "title: up to 200 chars" }, 400);
   const maxSlug = typeof s.slug === "string" ? (await appSettings(env)).maxSlugLength : 0;
   if (!isOpt(s.slug, (v) => typeof v === "string" && v.length >= 3 && v.length <= maxSlug && SLUG.test(v))) {
     return json({ error: `slug: 3 to ${maxSlug || "the allowed number of"} chars of a-z, 0-9 and -, not starting or ending with -` }, 400);
   }
+  if (!isOpt(s.name, (v) => typeof v === "string" && v.length <= NAME_LIMIT && SLUG.test(v))) {
+    return json({ error: `name: 1 to ${NAME_LIMIT} chars of a-z, 0-9 and -, not starting or ending with -` }, 400);
+  }
+  // An imported id may not be one docId() made, and findDoc finds only those at the end of a name link.
+  if (s.name && doc && !NAMEABLE_ID.test(doc.id)) return json({ error: "name: this doc's id can't end a name link; publish it again as a new doc" }, 400);
   if (!isOpt(s.password, (v) => typeof v === "string" && v.length >= 8 && v.length <= 256)) {
     return json({ error: "password: 8 to 256 chars" }, 400);
   }
@@ -170,6 +185,7 @@ async function settingsColumns(env: Env, s: Settings, doc: Doc | null, caller: C
   const cols: Record<string, unknown> = {};
   if (s.title !== undefined) cols.title = s.title;
   if (s.slug !== undefined) cols.slug = s.slug;
+  if (s.name !== undefined) cols.name = s.name;
   if (s.password !== undefined) cols.password_hash = s.password === null ? null : await hashPassword(s.password);
   // A zero duration means never.
   if (s.expires !== undefined) cols.expires_at = s.expires === null || expiresMs === 0 ? null : Date.now() + expiresMs;
@@ -186,7 +202,9 @@ async function settingsColumns(env: Env, s: Settings, doc: Doc | null, caller: C
   const slug = "slug" in cols ? cols.slug : (doc?.slug ?? null);
   const hash = "password_hash" in cols ? cols.password_hash : (doc?.password_hash ?? null);
   if (slug && !hash) return json({ error: "a slug is guessable, so it needs a password" }, 400);
-  if (cols.slug && cols.slug !== doc?.slug && (await env.DB.prepare("SELECT 1 FROM docs WHERE id = ?1 OR slug = ?1").bind(cols.slug).first())) {
+  // A slug that ends like a name link to another doc would never open: findDoc prefers the doc that id names.
+  const slugTail = typeof cols.slug === "string" ? idOf(cols.slug) : null;
+  if (cols.slug && cols.slug !== doc?.slug && (await env.DB.prepare("SELECT 1 FROM docs WHERE id = ?1 OR slug = ?1 OR id = ?2").bind(cols.slug, slugTail).first())) {
     return json({ error: "slug is taken" }, 409);
   }
   return cols;
@@ -198,6 +216,7 @@ const updateStmt = (env: Env, id: string, cols: Record<string, unknown>) =>
 const docJson = (req: Request, d: Doc) => ({
   id: d.id,
   slug: d.slug,
+  name: d.name,
   title: d.title,
   locked: d.password_hash !== null,
   favorite: d.favorite === 1,
@@ -207,7 +226,7 @@ const docJson = (req: Request, d: Doc) => ({
   updatedAt: d.updated_at,
   space: d.space_id,
   project: d.project,
-  url: `${new URL(req.url).origin}/view/${d.slug ?? d.id}`,
+  url: `${new URL(req.url).origin}/view/${d.slug ?? (d.name ? `${d.name}-${d.id}` : d.id)}`,
 });
 
 interface PushBody extends Settings {
@@ -546,11 +565,14 @@ export async function bulkDocs(req: Request, env: Env, caller: Caller | null): P
   if (del && caller && !caller.canDelete) return json({ error: "keys in this space can't delete docs; the owner can, from the dashboard" }, 403);
 
   const refs = ids.map((r: string) => r.toLowerCase());
+  const named = refs.map(idOf);
   // One query for every doc, not one per doc: D1 limits queries per request.
-  const { results: docs } = await env.DB.prepare("SELECT * FROM docs WHERE (id IN (SELECT value FROM json_each(?1)) OR slug IN (SELECT value FROM json_each(?1))) AND (?2 IS NULL OR space_id = ?2)")
-    .bind(JSON.stringify(refs), caller?.scope ?? null)
+  const { results: docs } = await env.DB.prepare(
+    "SELECT * FROM docs WHERE (id IN (SELECT value FROM json_each(?1)) OR id IN (SELECT value FROM json_each(?3)) OR slug IN (SELECT value FROM json_each(?1))) AND (?2 IS NULL OR space_id = ?2)",
+  )
+    .bind(JSON.stringify(refs), caller?.scope ?? null, JSON.stringify(named))
     .all<Doc>();
-  const missing = refs.filter((r) => !docs.some((d) => d.id === r || d.slug === r));
+  const missing = refs.filter((r, i) => !docs.some((d) => d.id === r || d.id === named[i] || d.slug === r));
   if (missing.length) return json({ error: `not found: ${missing.join(", ")}` }, 404);
   const idsOf = (ds: Doc[]) => JSON.stringify(ds.map((d) => d.id));
 

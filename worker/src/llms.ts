@@ -39,8 +39,9 @@ The receipt has \`id\`, \`url\`, \`versionUrl\`, \`version\` and \`created\`. Gi
 
 A folder is a manifest with many paths and an \`index.html\`; pages link to each other with relative paths. Optional push fields:
 
-- \`ref\`: id or slug of an existing doc; the push becomes its next version. Use it to update a doc.
-- \`slug\`: publish at \`/view/<slug>\`. A slug requires a password.
+- \`ref\`: id, slug or name link (\`<name>-<id>\`) of an existing doc; the push becomes its next version. Use it to update a doc.
+- \`name\`: readable words for the link, e.g. \`q3-plan\` publishes at \`/view/q3-plan-<id>\`. Up to 48 characters of \`a-z\`, \`0-9\` and \`-\`. No password needed: the random id stays in the link. A new name changes the words; old links keep working. \`null\` removes it.
+- \`slug\`: publish at \`/view/<slug>\`. A slug is guessable, so it requires a password.
 - \`password\`: readers must enter it (8+ characters). \`null\` removes it.
 - \`expires\`: \`30m\`, \`12h\`, \`7d\`, \`2w\`, up to the owner's limit (30 days unless changed); \`0\` or \`null\` for never. Left out, a new doc gets the owner's default.
 - \`title\`, \`message\`: shown in listings and version history.
@@ -77,7 +78,7 @@ curl -sS -H "Authorization: Bearer $KEY" -d '{"ids":["<ref>","<ref>"],"delete":t
 curl -sS -X PATCH -H "Authorization: Bearer $KEY" -d '{"versions":[1,2],"disabled":true}' ${origin}/api/docs/<ref>/versions
 \`\`\`
 
-PATCH takes \`slug\`, \`password\`, \`expires\`, \`title\`, \`project\` and \`favorite\`.
+PATCH takes \`slug\`, \`name\`, \`password\`, \`expires\`, \`title\`, \`project\` and \`favorite\`.
 
 \`/api/docs/bulk\` acts on up to 200 docs at once, all or nothing: \`ids\` with \`"delete": true\`, or with \`expires\`, \`project\` and \`favorite\` to set on every one. If any doc isn't found, nothing changes.
 
