@@ -55,8 +55,8 @@ const durationMs = (v: unknown) => {
 /**
  * App-wide settings, set from the dashboard. `defaultExpires` is the expiry a new doc gets when its push doesn't name one
  * (null: never); `maxExpires` is the longest expiry any doc may be given; `isolateSpaces` keeps each API key to its own space's docs;
- * `maxSlugLength` is the longest slug any doc may be given; `idLength` is how many random chars a new doc's id (the random part of
- * its links) gets, from ID_MIN up to `maxSlugLength`; `viewStats` counts readers opening docs; `linkPreviews` lets chat apps
+ * `maxSlugLength` is the longest slug or name link any doc may be given; `idLength` is the fewest random chars a new doc's id (the random
+ * part of its links) gets, from ID_MIN up to `maxSlugLength` - 2 so a name always fits; `viewStats` counts readers opening docs; `linkPreviews` lets chat apps
  * (Slack, Discord, iMessage…) fetch a doc to show a card for its link; `credit` pins a small "Shared with shelf" badge to the corner of
  * HTML and Markdown docs. Search engines never index anything either way.
  */
@@ -111,9 +111,9 @@ export async function patchAppSettings(req: Request, env: Env): Promise<Response
   if (next.defaultExpires !== null && durationMs(next.defaultExpires) > durationMs(next.maxExpires)) {
     return json({ error: `the default expiry (${next.defaultExpires}) can't be longer than the longest allowed (${next.maxExpires})` }, 400);
   }
-  // Only when one of the two changes: an older shelf may keep a slug cap under 12, and its other settings must still save.
-  if ((slugMax !== undefined || idLen !== undefined) && next.idLength > next.maxSlugLength) {
-    return json({ error: `the random part of new links (${next.idLength} chars) can't be longer than the longest slug allowed (${next.maxSlugLength})` }, 400);
+  // Only when one of the two changes: an older shelf may keep a slug cap under 14, and its other settings must still save.
+  if ((slugMax !== undefined || idLen !== undefined) && next.idLength > next.maxSlugLength - 2) {
+    return json({ error: `the random part of new links (${next.idLength} chars) must leave room for a name in the longest slug allowed (${next.maxSlugLength}): at most ${next.maxSlugLength - 2}` }, 400);
   }
   const upsert = env.DB.prepare("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2");
   const writes: [string, unknown, string | null][] = [
@@ -360,7 +360,9 @@ export async function push(req: Request, env: Env, caller: Caller | null): Promi
   const size = files.reduce((sum, f) => sum + f.size, 0);
   const manifest = await sha256Hex(files.map((f) => `${f.path}\t${f.sha256}`).sort().join("\n"));
   const now = Date.now();
-  const id = doc?.id ?? docId((await appSettings(env)).idLength);
+  const app = doc ? null : await appSettings(env);
+  // A new doc with a name gets the rest of the longest slug as random chars; settingsColumns kept the name short enough for idLength.
+  const id = doc?.id ?? docId(typeof cols.name === "string" ? app!.maxSlugLength - cols.name.length - 1 : app!.idLength);
 
   const latest = doc && (await env.DB.prepare("SELECT manifest_hash FROM versions WHERE doc_id = ? AND n = ?").bind(id, doc.latest).first<{ manifest_hash: string }>());
   const created = latest?.manifest_hash !== manifest;

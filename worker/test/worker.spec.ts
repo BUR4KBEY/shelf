@@ -220,6 +220,8 @@ describe("names", () => {
   it("publishes at <name>-<id> without a password, and only the id decides which doc opens", async () => {
     const a = await publish({ "n.html": "named" }, { name: "Q3-Plan" });
     expect(a.url).toBe(`${BASE}/view/q3-plan-${a.id}`);
+    // The random part takes the rest of the 48-char slug cap: 48 - "q3-plan-".length = 40.
+    expect(a.id).toMatch(/^[0-9a-z]{40}$/);
     expect(await (await get(`/view/q3-plan-${a.id}`)).text()).toBe("named");
     // The words are not checked: any words, in any case, open the doc the id names.
     expect(await (await get(`/view/Other-Words-${a.id.toUpperCase()}`)).text()).toBe("named");
@@ -837,33 +839,33 @@ describe("dashboard", () => {
       const unlocked = await get(`/view/${long}/unlock`, { method: "POST", body: new URLSearchParams({ password: "hunter22" }) });
       expect(unlocked.status).toBe(303);
       expect((await api(`/api/docs/${long}`)).status).toBe(200);
-      // The cap can't drop under the random part of new links, which is 12 unless changed.
-      expect((await patchApp({ maxSlugLength: 11 })).status).toBe(400);
-      await patchApp({ idLength: 8, maxSlugLength: 8 });
-      expect((await withSlug("abcdefghi")).status).toBe(400);
+      // The cap must leave room for a name after the shortest random part, which is 12 unless changed.
+      expect((await patchApp({ maxSlugLength: 13 })).status).toBe(400);
+      await patchApp({ idLength: 8, maxSlugLength: 10 });
+      expect((await withSlug("abcdefghijk")).status).toBe(400);
     } finally {
       await patchApp({ maxSlugLength: 48, idLength: 12 });
     }
   });
 
-  it("gives new docs ids of the owner's length, from 8 up to the slug cap", async () => {
+  it("fills a named doc's link with random chars, and gives unnamed docs the shortest random part", async () => {
     const patchApp = (body: object) => dash("/dashboard/api/settings", { method: "PATCH", headers: sameOrigin, body: JSON.stringify(body) });
     try {
       for (const bad of [7, 129, 10.5, "12", null]) expect((await patchApp({ idLength: bad })).status).toBe(400);
-      expect((await patchApp({ idLength: 49 })).status).toBe(400); // over the 48-char slug cap
+      expect((await patchApp({ idLength: 47 })).status).toBe(400); // no room for a name under the 48-char slug cap
       expect(await (await patchApp({ idLength: 8 })).json()).toMatchObject({ idLength: 8 });
-      const short = await publish({ "id8.html": "short id" }, { name: "short" });
-      expect(short.id).toMatch(/^[0-9a-z]{8}$/);
-      expect(short.url).toBe(`${BASE}/view/short-${short.id}`);
-      expect(await (await get(`/view/other-${short.id}`)).text()).toBe("short id");
-      // A longer id leaves less room for the name: 48 - 40 - 1 = 7 chars.
+      expect((await publish({ "id8.html": "short id" })).id).toMatch(/^[0-9a-z]{8}$/);
+      const named = await publish({ "fill.html": "filled" }, { name: "short" });
+      expect(named.id).toMatch(/^[0-9a-z]{42}$/);
+      expect(named.url).toBe(`${BASE}/view/short-${named.id}`);
+      expect(await (await get(`/view/other-${named.id}`)).text()).toBe("filled");
+      // The shortest random part limits the name: 48 - 40 - 1 = 7 chars, at upload and when renaming.
       await patchApp({ idLength: 40 });
+      expect((await pushManifest({ name: "eightchr", files: [{ path: "x.html", sha256: await sha256Hex("x") }] })).status).toBe(400);
       const long = await publish({ "id40.html": "long id" });
       expect(long.id).toMatch(/^[0-9a-z]{40}$/);
       expect((await api(`/api/docs/${long.id}`, { method: "PATCH", body: JSON.stringify({ name: "eightchr" }) })).status).toBe(400);
       expect(await (await api(`/api/docs/${long.id}`, { method: "PATCH", body: JSON.stringify({ name: "sevench" }) })).json()).toMatchObject({ url: `${BASE}/view/sevench-${long.id}` });
-      // Existing docs keep their ids.
-      expect((await get(`/view/${short.id}`)).status).toBe(200);
     } finally {
       await patchApp({ idLength: 12 });
     }
