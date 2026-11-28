@@ -27,7 +27,7 @@ const option = (on: boolean) => cn(focusRing, "flex items-center gap-2 rounded-l
 export const SETTINGS_SECTIONS = [
   ["appearance", "Appearance", ["theme", "dark", "light", "palette", "colour", "color"]],
   ["expiry", "Expiry", ["expire", "expires", "ttl", "lifetime"]],
-  ["slugs", "Slugs", ["slug", "url", "length"]],
+  ["slugs", "Links", ["slug", "url", "length", "name", "id", "random"]],
   ["readers", "Readers", ["statistics", "stats", "link previews", "password"]],
   ["spaces", "Spaces", ["space", "permissions"]],
   ["backup", "Backup", ["export", "download"]],
@@ -134,13 +134,14 @@ function ExpiryForm({ saved, onSaved }: { saved: AppSettings; onSaved: (s: AppSe
 
 function SlugForm({ saved, onSaved }: { saved: AppSettings; onSaved: (s: AppSettings) => void }) {
   const [max, setMax] = useState(String(saved.maxSlugLength));
+  const [idLen, setIdLen] = useState(String(saved.idLength));
   const [saving, setSaving] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
-      onSaved(await api<AppSettings>("/settings", { method: "PATCH", json: { maxSlugLength: Number(max) } }));
+      onSaved(await api<AppSettings>("/settings", { method: "PATCH", json: { maxSlugLength: Number(max), idLength: Number(idLen) } }));
       toast.success("Settings saved");
     } catch (err) {
       toast.error(errorText(err));
@@ -152,8 +153,14 @@ function SlugForm({ saved, onSaved }: { saved: AppSettings; onSaved: (s: AppSett
   return (
     <form onSubmit={submit} className="grid grid-cols-1 gap-x-4 gap-y-4 rounded-xl border bg-card p-4 sm:grid-cols-2">
       <Field label="Longest slug allowed" htmlFor="f-max-slug">
-        <Input id="f-max-slug" type="number" inputMode="numeric" min={3} max={128} step={1} value={max} onChange={(e) => setMax(e.target.value)} required aria-describedby="f-max-slug-hint" />
-        <Hint id="f-max-slug-hint">From 3 to 128 characters. No upload or change can set a longer slug. Docs that already have a longer one keep it.</Hint>
+        <Input id="f-max-slug" type="number" inputMode="numeric" min={Number(idLen) || 8} max={128} step={1} value={max} onChange={(e) => setMax(e.target.value)} required aria-describedby="f-max-slug-hint" />
+        <Hint id="f-max-slug-hint">Up to 128 characters, and no fewer than the random part of new links. No upload or change can set a longer slug or name link. Docs that already have a longer one keep it.</Hint>
+      </Field>
+      <Field label="Random part of new links" htmlFor="f-id-length">
+        <Input id="f-id-length" type="number" inputMode="numeric" min={8} max={Number(max) || 128} step={1} value={idLen} onChange={(e) => setIdLen(e.target.value)} required aria-describedby="f-id-length-hint" />
+        <Hint id="f-id-length-hint">
+          Characters in a new doc's id, which is also the random end of a name link. From 8 up to the longest slug. 12 is the default; fewer are easier to guess, since anyone with a link needs no password. Existing docs keep theirs.
+        </Hint>
       </Field>
       <div className="sm:col-span-2">
         <Button type="submit" disabled={saving}>

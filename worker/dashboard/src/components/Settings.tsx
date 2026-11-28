@@ -141,12 +141,12 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
           <span className="text-base text-muted-foreground md:text-sm" aria-hidden>
             /view/
           </span>
-          <input id={`${id}name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={48} placeholder="q3-plan" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${id}name-hint`} className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground/70 md:text-sm" />
+          <input id={`${id}name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={Math.max(maxSlug - d.id.length - 1, 0)} placeholder="q3-plan" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${id}name-hint`} className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground/70 md:text-sm" />
           <span className="text-base text-muted-foreground md:text-sm" aria-hidden>
             -{d.id}
           </span>
         </div>
-        <Hint id={`${id}name-hint`}>Readable words in front of the random id. Up to 48 lowercase letters, digits and hyphens. No password needed, and a new name keeps old links working.</Hint>
+        <Hint id={`${id}name-hint`}>Readable words in front of the random id. Up to {Math.max(maxSlug - d.id.length - 1, 0)} lowercase letters, digits and hyphens, so the whole link fits the longest slug allowed. No password needed, and a new name keeps old links working.</Hint>
       </Field>
       <Field label="Slug" htmlFor={`${id}slug`}>
         <div className="flex h-9 items-center rounded-lg border border-input pl-2.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 sm:h-8 dark:bg-input/30">
