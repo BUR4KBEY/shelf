@@ -22,8 +22,8 @@ function random(alphabet: string, len: number): string {
 // 12 base62 chars ≈ 71 bits; used for nonces and key ids and secrets, which are case-sensitive.
 export const randomId = (len = 12) => random(B62, len);
 
-// 12 lowercase base36 chars ≈ 62 bits. Doc ids are always lowercase, so URLs work in any case.
-export const docId = () => random(B36, 12);
+// Lowercase base36 chars: 12 ≈ 62 bits, the default (Settings may choose 8 to 128). Doc ids are always lowercase, so URLs work in any case.
+export const docId = (len = 12) => random(B36, len);
 
 export const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

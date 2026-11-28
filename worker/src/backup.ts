@@ -1,4 +1,4 @@
-import { type Doc, MAX_FILES, NAMEABLE_ID, NAME_LIMIT, SHA, SLUG, SLUG_LIMIT, appSettings, validPath } from "./api";
+import { type Doc, MAX_FILES, NAMEABLE_ID, SHA, SLUG, SLUG_LIMIT, appSettings, validPath } from "./api";
 import { hashPassword } from "./auth";
 import { docId, json, randomId, sha256Hex } from "./util";
 
@@ -141,7 +141,7 @@ export async function exportShelf(env: Env, space: string | null, passwords: boo
 
 const SPACE_ID = /^[A-Za-z0-9_]{1,32}$/;
 const KEY_ID = /^k_[A-Za-z0-9]{1,32}$/;
-const DOC_ID = /^[a-z0-9-]{1,64}$/;
+const DOC_ID = /^[a-z0-9-]{1,128}$/;
 const PASSWORD_HASH = /^pbkdf2\$(\d{1,6})\$[0-9a-f]{32}\$[0-9a-f]{64}$/;
 /** verifyPassword runs a hash's own iteration count, so an imported one can't cost more CPU than this per attempt. */
 const MAX_ITERATIONS = 100_000;
@@ -182,7 +182,7 @@ function docProblem(d: ImportDoc): string | null {
   if (!d || typeof d !== "object" || typeof d.id !== "string" || !DOC_ID.test(d.id)) return "a doc has a bad id";
   const at = `doc ${d.id}`;
   if (d.slug !== null && !(typeof d.slug === "string" && d.slug.length >= 3 && d.slug.length <= SLUG_LIMIT && SLUG.test(d.slug))) return `${at}: bad slug`;
-  if (!(d.name === undefined || d.name === null || (typeof d.name === "string" && d.name.length <= NAME_LIMIT && SLUG.test(d.name) && NAMEABLE_ID.test(d.id)))) return `${at}: bad name`;
+  if (!(d.name === undefined || d.name === null || (typeof d.name === "string" && d.name.length + 1 + d.id.length <= SLUG_LIMIT && SLUG.test(d.name) && NAMEABLE_ID.test(d.id)))) return `${at}: bad name`;
   if (d.title !== null && !text(d.title, 200)) return `${at}: bad title`;
   if (typeof d.locked !== "boolean" || typeof d.favorite !== "boolean") return `${at}: locked and favorite must be booleans`;
   if (d.passwordHash !== undefined) {
@@ -307,6 +307,7 @@ export async function importShelf(req: Request, env: Env): Promise<Response> {
   }
 
   const taken = await takenRefs(env, refsOf(body.docs));
+  const { idLength } = await appSettings(env);
   const out = { imported: [] as string[], copied: [] as { from: string; to: string }[], skipped: [] as string[], needPassword: [] as string[] };
   for (const d of body.docs) {
     const clash = taken.has(d.id) || (d.slug !== null && taken.has(d.slug));
@@ -314,7 +315,7 @@ export async function importShelf(req: Request, env: Env): Promise<Response> {
       out.skipped.push(d.id);
       continue;
     }
-    const id = taken.has(d.id) ? docId() : d.id;
+    const id = taken.has(d.id) ? docId(idLength) : d.id;
     const slug = d.slug !== null && !taken.has(d.slug) ? d.slug : null;
     taken.add(id);
     if (slug) taken.add(slug);
@@ -338,7 +339,8 @@ export async function importShelf(req: Request, env: Env): Promise<Response> {
       env.DB.prepare("INSERT INTO docs (id, slug, name, title, password_hash, favorite, expires_at, latest, created_at, updated_at, space_id, project) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(
         id,
         slug,
-        d.name ?? null,
+        // A copy's new id may be longer, so its name goes if `<name>-<id>` would no longer fit.
+        d.name && d.name.length + 1 + id.length <= SLUG_LIMIT ? d.name : null,
         d.title,
         hash,
         d.favorite ? 1 : 0,
