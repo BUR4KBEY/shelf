@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -84,6 +85,31 @@ func TestPushSurvivesMappingWriteFailure(t *testing.T) {
 	out, err := captureStdout(t, func() error { return push([]string{doc}) })
 	if err != nil || !strings.Contains(out, "https://s/d/abc\n") || !strings.Contains(out, "pinned: https://s/d/abc/v/1") {
 		t.Errorf("push err = %v, stdout %q; want success with the receipt", err, out)
+	}
+}
+
+// --name, unlike --slug, doesn't pick the doc: a mapped path keeps updating its doc and renames it.
+func TestPushNameKeepsMappedDoc(t *testing.T) {
+	var last string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		last = string(b)
+		w.Write([]byte(`{"id":"abc","url":"https://s/view/abc","version":1,"versionUrl":"https://s/view/abc@1","created":true}`))
+	}))
+	defer srv.Close()
+	testEnv(t, srv)
+	doc := filepath.Join(t.TempDir(), "a.md")
+	if err := os.WriteFile(doc, []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := captureStdout(t, func() error { return push([]string{doc}) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := captureStdout(t, func() error { return push([]string{doc, "--name", "q3-plan"}) }); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(last, `"ref":"abc"`) || !strings.Contains(last, `"name":"q3-plan"`) {
+		t.Errorf("second push sent %s; want the mapped ref and the name", last)
 	}
 }
 

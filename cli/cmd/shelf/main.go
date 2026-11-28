@@ -39,10 +39,10 @@ const usage = `shelf shares files and folders from your own shelf server.
 
 Usage:
   shelf login
-  shelf push <file|dir> [--slug s] [--password p | --password-stdin] [--expires 7d|never]
-                        [--title t] [--project p] [-m msg] [--new] [--json]
+  shelf push <file|dir> [--name n] [--slug s] [--password p | --password-stdin]
+                        [--expires 7d|never] [--title t] [--project p] [-m msg] [--new] [--json]
   shelf ls [--project p] [--json]
-  shelf set <ref> [--slug s | --no-slug] [--password p | --password-stdin | --no-password]
+  shelf set <ref> [--name n | --no-name] [--slug s | --no-slug] [--password p | --password-stdin | --no-password]
                   [--expires 7d|never] [--title t] [--project p] [--fav | --unfav] [--json]
   shelf rm <ref>
   shelf open <ref>
@@ -50,10 +50,14 @@ Usage:
   shelf version
   shelf help
 
-A ref is a doc id or slug. --expires takes a duration in m, h, d or w, up to the
-owner's limit (30d unless changed in the dashboard); 0 or never means the link never
-expires. --project groups docs inside your key's space (a new version keeps the doc's
-project; --project '' removes it). SHELF_URL and SHELF_KEY override the saved login.
+A ref is a doc id, slug or name link. --name q3-plan publishes at /view/q3-plan-<id>:
+readable, and no password is needed because the random id stays in the link; a new
+name keeps old links working. A --slug is guessable, so it needs a password.
+
+--expires takes a duration in m, h, d or w, up to the owner's limit (30d unless
+changed in the dashboard); 0 or never means the link never expires. --project groups
+docs inside your key's space (a new version keeps the doc's project; --project ''
+removes it). SHELF_URL and SHELF_KEY override the saved login.
 
 Source, issues and releases: https://github.com/BUR4KBEY/shelf (a star helps others find it)
 `
@@ -322,6 +326,7 @@ func (c config) do(method, path string, body any) ([]byte, error) {
 type doc struct {
 	ID        string  `json:"id"`
 	Slug      *string `json:"slug"`
+	Name      *string `json:"name"`
 	Title     *string `json:"title"`
 	Project   *string `json:"project"`
 	Locked    bool    `json:"locked"`
@@ -377,6 +382,7 @@ func login(args []string) error {
 func push(args []string) error {
 	fl := flag.NewFlagSet("push", flag.ContinueOnError)
 	slug := fl.String("slug", "", "")
+	name := fl.String("name", "", "")
 	fl.String("password", "", "")
 	fl.Bool("password-stdin", false, "")
 	expires := fl.String("expires", "", "")
@@ -406,6 +412,9 @@ func push(args []string) error {
 	body := map[string]any{"files": files}
 	if given["slug"] {
 		body["slug"] = *slug
+	}
+	if given["name"] {
+		body["name"] = *name
 	}
 	if pw, ok, err := password(fl); err != nil {
 		return err
@@ -517,6 +526,8 @@ func ls(args []string) error {
 		ref, exp, proj, title := d.ID, "-", "-", "-"
 		if d.Slug != nil {
 			ref = *d.Slug
+		} else if d.Name != nil {
+			ref = *d.Name + "-" + d.ID
 		}
 		if d.ExpiresAt != nil {
 			exp = time.UnixMilli(*d.ExpiresAt).Format(layout)
@@ -538,6 +549,8 @@ func set(args []string) error {
 	fl := flag.NewFlagSet("set", flag.ContinueOnError)
 	slug := fl.String("slug", "", "")
 	noSlug := fl.Bool("no-slug", false, "")
+	name := fl.String("name", "", "")
+	noName := fl.Bool("no-name", false, "")
 	fl.String("password", "", "")
 	fl.Bool("password-stdin", false, "")
 	noPassword := fl.Bool("no-password", false, "")
@@ -552,8 +565,8 @@ func set(args []string) error {
 		return err
 	}
 	given := setFlags(fl)
-	if given["slug"] && *noSlug || *fav && *unfav {
-		return errors.New("conflicting flags: --slug/--no-slug or --fav/--unfav")
+	if given["slug"] && *noSlug || given["name"] && *noName || *fav && *unfav {
+		return errors.New("conflicting flags: --slug/--no-slug, --name/--no-name or --fav/--unfav")
 	}
 
 	body := map[string]any{}
@@ -562,6 +575,12 @@ func set(args []string) error {
 	}
 	if *noSlug {
 		body["slug"] = nil
+	}
+	if given["name"] {
+		body["name"] = *name
+	}
+	if *noName {
+		body["name"] = nil
 	}
 	pw, ok, err := password(fl)
 	if err != nil {
