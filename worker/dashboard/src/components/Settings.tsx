@@ -78,6 +78,8 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
   const app = useLoad<AppSettings>("/settings").data;
   const maxExpires = app?.maxExpires;
   const maxSlug = app?.maxSlugLength ?? 48;
+  // `<name>-<id>` fits in the longest slug, so a long id leaves little or no room for a name.
+  const nameRoom = Math.max(maxSlug - d.id.length - 1, 0);
   // An empty amount keeps the current expiry; 0 means never.
   const [amount, setAmount] = useState("");
   const [unit, setUnit] = useState("d");
@@ -138,15 +140,19 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
       </Field>
       <Field label="Link name" htmlFor={`${id}name`}>
         <div className="flex h-9 items-center rounded-lg border border-input px-2.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 sm:h-8 dark:bg-input/30">
-          <span className="text-base text-muted-foreground md:text-sm" aria-hidden>
+          <span className="shrink-0 text-base text-muted-foreground md:text-sm" aria-hidden>
             /view/
           </span>
-          <input id={`${id}name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={Math.max(maxSlug - d.id.length - 1, 0)} placeholder="q3-plan" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${id}name-hint`} className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground/70 md:text-sm" />
-          <span className="text-base text-muted-foreground md:text-sm" aria-hidden>
+          <input id={`${id}name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={nameRoom} disabled={!nameRoom && !d.name} placeholder={nameRoom ? "q3-plan" : undefined} autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${id}name-hint`} className="h-full min-w-28 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground/70 disabled:cursor-not-allowed md:text-sm" />
+          <span className="min-w-0 truncate text-base text-muted-foreground md:text-sm" aria-hidden>
             -{d.id}
           </span>
         </div>
-        <Hint id={`${id}name-hint`}>Readable words in front of the random id. Up to {Math.max(maxSlug - d.id.length - 1, 0)} lowercase letters, digits and hyphens, so the whole link fits the longest slug allowed. No password needed, and a new name keeps old links working.</Hint>
+        <Hint id={`${id}name-hint`}>
+          {nameRoom
+            ? `Readable words in front of the random id. Up to ${nameRoom} lowercase letters, digits and hyphens, so the whole link fits the longest slug allowed. No password needed, and a new name keeps old links working.`
+            : `No room for a name: this doc's ${d.id.length}-character id already fills the longest slug allowed (${maxSlug}).`}
+        </Hint>
       </Field>
       <Field label="Slug" htmlFor={`${id}slug`}>
         <div className="flex h-9 items-center rounded-lg border border-input pl-2.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 sm:h-8 dark:bg-input/30">
