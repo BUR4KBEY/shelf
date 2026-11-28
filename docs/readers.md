@@ -3,6 +3,7 @@
 | URL | Serves |
 |---|---|
 | `/view/<id-or-slug>` | The latest version. Ids and slugs ignore case. A folder redirects to `/view/<ref>/` so relative links work. |
+| `/view/<name>-<id>` | The same doc as `/view/<id>`: the words are for people and are never checked, so a link keeps working after the doc gets a new name. |
 | `/view/<ref>@3` | Version 3, pinned. A version its owner turned off answers 410 here, and the doc's own link keeps serving the current version. |
 | `/view/<ref>/guide` | `guide.html` in a folder; `/docs/` serves `docs/index.html`. |
 | `?raw` | Markdown source instead of the rendered page. |

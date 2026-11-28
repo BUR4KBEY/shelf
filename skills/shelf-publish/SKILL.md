@@ -28,8 +28,10 @@ and publish with curl as it describes.
    PDFs, images and other files can be published as they are.
 2. **Publish:** `shelf push <path> --json`. Check the exit code. The link is
    published only when you have a JSON receipt with a `url`.
+   - Readable link: `--name q3-plan` gives `/view/q3-plan-<id>`. It needs no
+     password, because the random id stays in the link. Prefer it to `--slug`.
    - Lock it for other people: `--password-stdin`, with the password on stdin.
-     A custom name (`--slug q3-plan`) always needs a password.
+     A fully custom link (`--slug q3-plan`) always needs a password.
    - Make the link expire: `--expires 7d` (`m`, `h`, `d`, `w`, up to the owner's limit, 30d by default;
      `0` or `never` for never). The owner may set a default expiry; pass
      `--expires never` when the link must last.

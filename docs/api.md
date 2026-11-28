@@ -18,7 +18,8 @@ Optional fields in the push body:
 
 | Field | Effect |
 |---|---|
-| `ref` | Id or slug of an existing doc; the push becomes its next version. |
+| `ref` | Id, slug or name link (`<name>-<id>`) of an existing doc; the push becomes its next version. |
+| `name` | Readable words for the link: `q3-plan` publishes at `/view/q3-plan-<id>`. Up to 48 characters of `a-z`, `0-9` and `-`, stored lowercase. No password needed: the random id is still in the link, and it alone picks the doc, so a new name keeps old links working. `null` removes it. A slug, if set, is the doc's `url` instead. |
 | `slug` | Publish at `/view/<slug>`. 3 to 48 characters of `a-z`, `0-9` and `-` (the longest is set in the dashboard's Settings). A slug is guessable, so it requires a password. Slugs ignore case and are stored lowercase, so `/view/Q3-Plan` opens `q3-plan`. Pushing with a slug that exists updates that doc. |
 | `password` | Readers must enter it (8+ chars). `null` removes it. |
 | `expires` | A duration up to the longest expiry set in the dashboard's Settings (30 days unless changed): `30m`, `12h`, `7d`, `2w`, `30d`. `0` or `null` for never. Left out, a new doc gets the default from the dashboard's Settings (never unless set). Expired links return 410 and are deleted by a daily cron. |
@@ -39,8 +40,8 @@ curl -X DELETE -H "Authorization: Bearer $KEY" $U/api/docs/<ref>
 curl -H "Authorization: Bearer $KEY" -d '{"ids":["<ref>","<ref>"],"delete":true}' $U/api/docs/bulk
 ```
 
-`PATCH` takes the same `slug`, `password`, `expires` and `title` fields as push, plus `favorite`.
+`PATCH` takes the same `slug`, `name`, `password`, `expires` and `title` fields as push, plus `favorite`.
 
-`/api/docs/bulk` acts on up to 200 docs (ids or slugs) at once, all or nothing: `"delete": true`, or `favorite`, `expires` and `project` to set on every one. If any doc isn't found, or the key's space may not delete, nothing changes.
+`/api/docs/bulk` acts on up to 200 docs (ids, slugs or name links) at once, all or nothing: `"delete": true`, or `favorite`, `expires` and `project` to set on every one. If any doc isn't found, or the key's space may not delete, nothing changes.
 
 `PATCH /api/docs/<ref>/versions` with `{"versions":[1,2],"disabled":true}` turns old versions off, and `false` turns them back on. The current version can't be turned off.
