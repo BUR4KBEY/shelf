@@ -58,7 +58,7 @@ The demo is the real dashboard, preloaded with a year of sample uploads from sev
     <td><img alt="A published Markdown doc as a reader sees it" src=".github/assets/reader.png"></td>
   </tr>
   <tr>
-    <td><b>Versioned docs.</b> Publishing the same doc again adds a version under the same link. Add a password, an expiry, a readable slug or a project.</td>
+    <td><b>Versioned docs.</b> Publishing the same doc again adds a version under the same link. Add a password, an expiry, readable words in the link or a project.</td>
     <td><b>Clean for readers.</b> Markdown renders as a styled page, HTML runs sandboxed, and folders become multi-page sites.</td>
   </tr>
   <tr>
@@ -99,7 +99,7 @@ Setup for each client: [docs/agents.md](docs/agents.md).
 
 **Sharing**
 - Publish a file or a whole folder and get a link. Publishing again adds a version under the same link.
-- Passwords, expiry dates, readable slugs and favorites.
+- Passwords, expiry dates, readable links (no password needed) and favorites.
 - Optional view statistics, and link previews in Slack, Discord, iMessage and other chat apps.
 
 **Organizing**

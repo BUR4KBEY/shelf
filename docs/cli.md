@@ -14,11 +14,14 @@ Nix and the AUR install the release's prebuilt binary for Linux (x86_64, aarch64
 shelf login                                  # server URL + API key, saved to ~/.config/shelf (0600)
 shelf push plan.html                         # prints the link; pushing the same path again adds a version
 shelf push ./report/ --project billing-poc   # a folder with an index.html, grouped with the rest of billing-poc
+shelf push notes.md --name q3-notes          # /view/q3-notes-<id>: readable, no password needed
 echo "$PW" | shelf push plan.md --slug q3-plan --password-stdin --expires 7d
 shelf ls                                     # ★ favorites first, 🔒 locked; --project billing-poc for one project
 shelf set q3-plan --fav --expires never
 shelf get https://your-domain/view/q3-plan --password-stdin
 shelf rm q3-plan
 ```
+
+`--name` puts readable words in front of the doc's random id. The id alone picks the doc, so the link stays as hard to guess as a plain id and needs no password, and `shelf set <ref> --name new-words` keeps old links working (`--no-name` removes the words). A `--slug` replaces the whole link with words you choose, so it needs a password.
 
 `SHELF_URL` and `SHELF_KEY` override the saved login; a `SHELF_URL` for another server needs its `SHELF_KEY` too, so the saved key is never sent elsewhere. `--json` on `push`, `ls` and `set` prints machine-readable output. `shelf get` saves under the doc's file name, but refuses a dotfile such as `.npmrc` unless you name it with `-o`.
