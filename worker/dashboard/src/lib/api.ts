@@ -1,6 +1,8 @@
 export type Doc = {
   id: string;
   slug: string | null;
+  /** Readable words in front of the id in its link: `/view/<name>-<id>`. */
+  name: string | null;
   title: string | null;
   locked: boolean;
   favorite: boolean;
@@ -90,5 +92,7 @@ export const errorText = (e: unknown) => (e instanceof Error ? e.message : Strin
 export const nameOf = (d: Doc) => d.title || d.id;
 /** `url` from the API may be a path; links that get copied must be absolute. */
 export const absolute = (url: string) => new URL(url, location.origin).href;
+/** What follows /view/ in a doc's link: its slug, `<name>-<id>`, or its id. */
+export const linkRef = (d: Doc) => d.slug ?? (d.name ? `${d.name}-${d.id}` : d.id);
 /** Opens a doc through the dashboard, so its owner skips the password form. `n` pins a version. */
-export const openUrl = (d: Doc, n?: number) => `/dashboard/open/${n === undefined ? (d.slug ?? d.id) : `${d.id}@${n}`}`;
+export const openUrl = (d: Doc, n?: number) => `/dashboard/open/${n === undefined ? linkRef(d) : `${d.id}@${n}`}`;

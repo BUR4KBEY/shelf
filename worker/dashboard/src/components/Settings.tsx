@@ -70,7 +70,7 @@ export function SpaceSelect({ id, value, onChange, describedBy, exclude }: { id?
 }
 
 /**
- * A doc's title, slug, password, expiry, project and space, and its delete button. Favorite is the star next to the doc's name.
+ * A doc's title, link name, slug, password, expiry, project and space, and its delete button. Favorite is the star next to the doc's name.
  * Mount it with a key made of the saved values, so it resets when they change but keeps unsaved edits through an upload.
  */
 export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () => void; onDeleted?: () => void }) {
@@ -83,6 +83,7 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
   const [unit, setUnit] = useState("d");
   const [title, setTitle] = useState(d.title ?? "");
   const [slug, setSlug] = useState(d.slug ?? "");
+  const [name, setName] = useState(d.name ?? "");
   const [space, setSpace] = useState(d.space);
   const [project, setProject] = useState(d.project ?? "");
   const [password, setPassword] = useState("");
@@ -96,6 +97,7 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
     const body: Record<string, unknown> = {};
     if (title.trim() !== (d.title ?? "")) body.title = title.trim() || null;
     if (slug.trim() !== (d.slug ?? "")) body.slug = slug.trim() || null;
+    if (name.trim() !== (d.name ?? "")) body.name = name.trim() || null;
     if (password) body.password = password;
     else if (unlock) body.password = null;
     if (amount !== "") body.expires = Number(amount) === 0 ? null : `${amount}${unit}`;
@@ -133,6 +135,18 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
     <form noValidate onSubmit={submit} className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
       <Field label="Title" htmlFor={`${id}title`}>
         <Input id={`${id}title`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder={d.id} autoComplete="off" />
+      </Field>
+      <Field label="Link name" htmlFor={`${id}name`}>
+        <div className="flex h-9 items-center rounded-lg border border-input px-2.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 sm:h-8 dark:bg-input/30">
+          <span className="text-base text-muted-foreground md:text-sm" aria-hidden>
+            /view/
+          </span>
+          <input id={`${id}name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={48} placeholder="q3-plan" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${id}name-hint`} className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground/70 md:text-sm" />
+          <span className="text-base text-muted-foreground md:text-sm" aria-hidden>
+            -{d.id}
+          </span>
+        </div>
+        <Hint id={`${id}name-hint`}>Readable words in front of the random id. Up to 48 lowercase letters, digits and hyphens. No password needed, and a new name keeps old links working.</Hint>
       </Field>
       <Field label="Slug" htmlFor={`${id}slug`}>
         <div className="flex h-9 items-center rounded-lg border border-input pl-2.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 sm:h-8 dark:bg-input/30">
