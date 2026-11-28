@@ -13,6 +13,10 @@ const IMAGE: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpe
 
 const settings = {
   slug: { type: "string", description: "Publish at /view/<slug>. Requires a password." },
+  name: {
+    type: ["string", "null"],
+    description: "Readable words for the link, e.g. q3-plan gives /view/q3-plan-<id>. No password needed: the random id stays in the link. Renaming keeps old links working. null removes it.",
+  },
   password: { type: ["string", "null"], description: "Readers must enter it (8+ characters). null removes it." },
   expires: { type: ["string", "null"], description: "30m, 12h, 7d, 2w, up to the owner's limit; \"0\" or null for never." },
   title: { type: "string" },
@@ -21,7 +25,7 @@ const settings = {
     description: "Groups docs in your space, e.g. one per thing you build. Reuse a name list_docs shows; a new name starts a new project. A new version keeps the doc's project unless you pass one. \"\" or null removes it.",
   },
 };
-const ref = { type: "string", description: "Doc id or slug." };
+const ref = { type: "string", description: "Doc id, slug or name link (<name>-<id>)." };
 
 const TOOLS = [
   {
@@ -73,7 +77,7 @@ const TOOLS = [
   { name: "get_doc", description: "A doc's settings and version history.", inputSchema: { type: "object", properties: { ref }, required: ["ref"] } },
   {
     name: "update_doc",
-    description: "Change a doc's slug, password, expiry, title, project or favorite flag.",
+    description: "Change a doc's slug, name, password, expiry, title, project or favorite flag.",
     inputSchema: { type: "object", properties: { ref, ...settings, favorite: { type: "boolean" } }, required: ["ref"] },
   },
   { name: "delete_doc", description: "Delete a doc and every version of it.", inputSchema: { type: "object", properties: { ref }, required: ["ref"] } },
