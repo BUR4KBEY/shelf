@@ -158,7 +158,11 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
           New random part
         </Label>
         <Hint id={`${id}name-hint`}>
-          Readable words in front of the random part, up to {Math.max(nameRoom, 0)} lowercase letters, digits and hyphens. No password needed.{" "}
+          Readable words in front of the random part, up to {Math.max(nameRoom, 0)} lowercase letters, digits and hyphens: the{" "}
+          <a href="#/settings/slugs" className="underline underline-offset-2 hover:text-foreground">
+            longest slug ({maxSlug}) minus the shortest random part ({app?.idLength ?? 12})
+          </a>
+          . No password needed.{" "}
           {newLink
             ? "Saving gives the link a new random part that fills the rest of the longest slug, so every old link to this doc stops working."
             : "A new name keeps old links working while it fits beside the current random part; a longer one gets a new random part."}
