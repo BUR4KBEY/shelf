@@ -23,6 +23,7 @@ export function About() {
     }
   };
   const rows: [string, ReactNode][] = [
+    ["Version", BUILD.version ?? "Unknown"],
     ["Commit", BUILD.commit ? <code className={code} title={BUILD.commit}>{BUILD.commit.slice(0, 7)}</code> : "Unknown"],
     ["Committed", when(BUILD.commitDate)],
     ["Built", when(BUILD.builtAt)],
