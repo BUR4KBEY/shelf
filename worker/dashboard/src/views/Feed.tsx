@@ -339,7 +339,7 @@ const Upload = memo(function Upload({ id, head, older, d, color, open, checked, 
         )}
         <Slide open={open}>
           <div data-settings className="mt-3 border-t border-(--k)/30 pt-3.5">
-            <Settings key={[d.title, d.slug, d.name, d.locked, d.expiresAt, d.space, d.project].join("\n")} d={d} onChanged={onChanged} onDeleted={() => setOpen(null)} />
+            <Settings key={[d.title, d.slug, d.name, d.tail, d.locked, d.expiresAt, d.space, d.project].join("\n")} d={d} onChanged={onChanged} onDeleted={() => setOpen(null)} />
           </div>
         </Slide>
       </>

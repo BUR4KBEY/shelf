@@ -120,7 +120,7 @@ export const DocView = memo(function DocView({ id, colorOf, onChanged }: { id: s
             <h2 className={heading}>Settings</h2>
             <div className="rounded-xl border bg-card p-4">
               {/* Remounts when the saved settings change, but not when a new version arrives, so unsaved edits survive an upload. */}
-              <Settings key={[d.title, d.slug, d.name, d.locked, d.expiresAt, d.space, d.project].join("\n")} d={d} onChanged={changed} onDeleted={() => (location.hash = "#/")} />
+              <Settings key={[d.title, d.slug, d.name, d.tail, d.locked, d.expiresAt, d.space, d.project].join("\n")} d={d} onChanged={changed} onDeleted={() => (location.hash = "#/")} />
             </div>
           </section>
 

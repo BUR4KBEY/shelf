@@ -1,8 +1,10 @@
 export type Doc = {
   id: string;
   slug: string | null;
-  /** Readable words in front of the id in its link: `/view/<name>-<id>`. */
+  /** Readable words in front of the random part in its link: `/view/<name>-<tail>`. */
   name: string | null;
+  /** The random part of its links. Starts as the id; a re-roll replaces it, so old links stop working while the id stays. */
+  tail: string;
   title: string | null;
   locked: boolean;
   favorite: boolean;
@@ -92,7 +94,7 @@ export const errorText = (e: unknown) => (e instanceof Error ? e.message : Strin
 export const nameOf = (d: Doc) => d.title || d.id;
 /** `url` from the API may be a path; links that get copied must be absolute. */
 export const absolute = (url: string) => new URL(url, location.origin).href;
-/** What follows /view/ in a doc's link: its slug, `<name>-<id>`, or its id. */
-export const linkRef = (d: Doc) => d.slug ?? (d.name ? `${d.name}-${d.id}` : d.id);
+/** What follows /view/ in a doc's link: its slug, `<name>-<tail>`, or its random part. */
+export const linkRef = (d: Doc) => d.slug ?? (d.name ? `${d.name}-${d.tail}` : d.tail);
 /** Opens a doc through the dashboard, so its owner skips the password form. `n` pins a version. */
-export const openUrl = (d: Doc, n?: number) => `/dashboard/open/${n === undefined ? linkRef(d) : `${d.id}@${n}`}`;
+export const openUrl = (d: Doc, n?: number) => `/dashboard/open/${linkRef(d)}${n === undefined ? "" : `@${n}`}`;
