@@ -9,24 +9,24 @@
 let
   inherit (stdenvNoCC.hostPlatform) system;
   shaMap = {
-    x86_64-linux = "1raxkhx23zb8772hcc4n51flh8f9i084hlbvdzhjq2gg8rpx46wa";
-    armv7l-linux = "1924y34rg4hak6b8yi17qcq9v63pdi1n8jxbmipwpsiw8004gxia";
-    aarch64-linux = "010dwzgfa13sql0hsb1lrpvw5gf1vgxfl9lqlv6gp4d6yxci68wy";
-    x86_64-darwin = "0f0hp4n9ahib140rjhhm0xphpzxb0x01xlz735q77299r6gx6y6q";
-    aarch64-darwin = "0i11ax7qdz9kgwrr4988sf12hf444hc1sps9xq68qimjp9li2jpj";
+    x86_64-linux = "0s7qy3z1fk1d75bfc4j9zj34spkiibqp7n97ara4gdpd2ck0h4j6";
+    armv7l-linux = "0y5c5qng7ksl6kkjj883hlq8chhgncaz00wpr31zhvhbzv721rji";
+    aarch64-linux = "14q98bx60wq1c3yblcb3yql4xm8vnjrf5lf1xzpmk1kf933wqp9c";
+    x86_64-darwin = "1r3m3k3v0k8r3ipp4q9ksdwhzdfxr32l05sv94pizvmbyh8j8dr6";
+    aarch64-darwin = "10b2ymf0qariwaijzrnd1c4ynx34fx337wjh1hz7s2xgl53a14lx";
   };
 
   urlMap = {
-    x86_64-linux = "https://github.com/BUR4KBEY/shelf/releases/download/v0.4.0/shelf_0.4.0_linux_amd64.tar.gz";
-    armv7l-linux = "https://github.com/BUR4KBEY/shelf/releases/download/v0.4.0/shelf_0.4.0_linux_armv7.tar.gz";
-    aarch64-linux = "https://github.com/BUR4KBEY/shelf/releases/download/v0.4.0/shelf_0.4.0_linux_arm64.tar.gz";
-    x86_64-darwin = "https://github.com/BUR4KBEY/shelf/releases/download/v0.4.0/shelf_0.4.0_darwin_amd64.tar.gz";
-    aarch64-darwin = "https://github.com/BUR4KBEY/shelf/releases/download/v0.4.0/shelf_0.4.0_darwin_arm64.tar.gz";
+    x86_64-linux = "https://github.com/BUR4KBEY/shelf/releases/download/v0.4.1/shelf_0.4.1_linux_amd64.tar.gz";
+    armv7l-linux = "https://github.com/BUR4KBEY/shelf/releases/download/v0.4.1/shelf_0.4.1_linux_armv7.tar.gz";
+    aarch64-linux = "https://github.com/BUR4KBEY/shelf/releases/download/v0.4.1/shelf_0.4.1_linux_arm64.tar.gz";
+    x86_64-darwin = "https://github.com/BUR4KBEY/shelf/releases/download/v0.4.1/shelf_0.4.1_darwin_amd64.tar.gz";
+    aarch64-darwin = "https://github.com/BUR4KBEY/shelf/releases/download/v0.4.1/shelf_0.4.1_darwin_arm64.tar.gz";
   };
 in
 stdenvNoCC.mkDerivation {
   pname = "shelf";
-  version = "0.4.0";
+  version = "0.4.1";
   src = fetchurl {
     url = urlMap.${system};
     sha256 = shaMap.${system};
