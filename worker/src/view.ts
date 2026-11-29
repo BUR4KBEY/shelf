@@ -91,7 +91,7 @@ async function checkAccess(req: Request, env: Env, doc: Doc, ref: string): Promi
 }
 
 export async function unlock(req: Request, env: Env, ref: string): Promise<Response> {
-  const doc = await findDoc(env, ref);
+  const doc = await findDoc(env, ref, null, false);
   if (!doc?.password_hash) return notFound(req);
   const form = await req.formData().catch(() => null);
   const password = form?.get("password");
@@ -116,7 +116,7 @@ const unlockCookie = async (req: Request, doc: Doc) =>
  * that open out of the view statistics.
  */
 export async function ownerOpen(req: Request, env: Env, ref: string, viewPath: string): Promise<Response> {
-  const doc = await findDoc(env, ref);
+  const doc = await findDoc(env, ref, null, false);
   const headers = new Headers({ location: `${viewPath}${new URL(req.url).search}`, "cache-control": "no-store" });
   headers.append("set-cookie", `owner=1; Path=/view; Max-Age=10; HttpOnly; SameSite=Lax${new URL(req.url).protocol === "https:" ? "; Secure" : ""}`);
   if (doc?.password_hash) headers.append("set-cookie", await unlockCookie(req, doc));
@@ -133,7 +133,7 @@ export async function view(req: Request, env: Env, ctx: ExecutionContext, ref: s
   // Settings only matter for the page a link opens, and for chat apps' crawlers; a folder's assets skip the query.
   const settings = entry || previewBot ? await appSettings(env) : null;
   if (previewBot && !settings!.linkPreviews) return new Response("Link previews are turned off.", { status: 403, headers: { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" } });
-  const doc = await findDoc(env, ref);
+  const doc = await findDoc(env, ref, null, false);
   if (!doc) return notFound(req);
   if (doc.expires_at !== null && doc.expires_at <= Date.now()) return notice(req, 410, "This link has expired", "The doc it led to is no longer available. Ask whoever sent it for a new one.");
   const access = await checkAccess(req, env, doc, ref);

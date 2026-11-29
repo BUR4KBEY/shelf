@@ -353,7 +353,8 @@ export async function seed(env: Env) {
     const id = docId();
     made.push({ id, uploads });
     await run(
-      "INSERT INTO docs (id, slug, name, title, password_hash, favorite, expires_at, latest, created_at, updated_at, space_id, project) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO docs (id, tail, slug, name, title, password_hash, favorite, expires_at, latest, created_at, updated_at, space_id, project) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      id,
       id,
       d.slug ?? null,
       d.name ?? null,

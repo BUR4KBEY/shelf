@@ -6,10 +6,10 @@ export const SLUG = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 export const SLUG_LIMIT = 128; // the longest slug length the owner may allow
 /** The shortest random part the owner may choose for new links: 8 base36 chars ≈ 41 bits. */
 export const ID_MIN = 8;
-/** An id docId() made; only those can end a name link. */
+/** A random part docId() made; only those can end a name link. */
 export const NAMEABLE_ID = /^[a-z0-9]{8,}$/;
-/** The id a name link `<name>-<id>` ends with, or null. The words before it are never checked, so a rename keeps old links working. */
-const idOf = (ref: string) => /-([a-z0-9]{8,})$/.exec(ref)?.[1] ?? null;
+/** The random part a name link `<name>-<tail>` ends with, or null. The words before it are never checked, so a rename keeps old links working. */
+const tailOf = (ref: string) => /-([a-z0-9]{8,})$/.exec(ref)?.[1] ?? null;
 export const MAX_FILES = 1000;
 const DAY = 86_400_000;
 /** How far back the analytics page goes: a year and the year before it, so a year can be compared with the one before. The sweep drops older view rows. */
@@ -20,6 +20,8 @@ export interface Doc {
   id: string;
   slug: string | null;
   name: string | null;
+  /** The random part of the doc's links: `/view/<tail>` or `/view/<name>-<tail>`. Starts as the id; a re-roll replaces it, the id never changes. */
+  tail: string;
   title: string | null;
   password_hash: string | null;
   favorite: number;
@@ -32,13 +34,20 @@ export interface Doc {
 }
 
 /**
- * Finds a doc by id, name link or slug, ignoring case: all are stored lowercase. An id wins a tie, then the id a name link ends with.
- * `scope` limits it to one space's docs (null: every space). Expired docs are still returned so the owner can revive them.
+ * Finds a doc by id, random part, name link or slug, ignoring case: all are stored lowercase. An id wins a tie, then a random
+ * part, then the one a name link ends with. `scope` limits it to one space's docs (null: every space). `ids: false` is for readers'
+ * links, which a re-roll must be able to retire: only API keys and the dashboard reach a doc by its id once its random part changed.
+ * Expired docs are still returned so the owner can revive them.
  */
-export const findDoc = (env: Env, ref: string, scope: string | null = null) =>
-  env.DB.prepare("SELECT * FROM docs WHERE (id = ?1 OR id = ?3 OR slug = ?1) AND (?2 IS NULL OR space_id = ?2) ORDER BY id = ?1 DESC, id = ?3 DESC LIMIT 1")
-    .bind(ref.toLowerCase(), scope, idOf(ref.toLowerCase()))
+export const findDoc = (env: Env, ref: string, scope: string | null = null, ids = true) =>
+  env.DB.prepare(
+    "SELECT * FROM docs WHERE ((?4 AND id = ?1) OR tail = ?1 OR tail = ?3 OR slug = ?1) AND (?2 IS NULL OR space_id = ?2) ORDER BY (?4 AND id = ?1) DESC, tail = ?1 DESC, tail = ?3 DESC LIMIT 1",
+  )
+    .bind(ref.toLowerCase(), scope, tailOf(ref.toLowerCase()), ids ? 1 : 0)
     .first<Doc>();
+
+/** What follows /view/ in a doc's link: its slug, `<name>-<tail>`, or its random part. */
+const linkOf = (d: Doc) => d.slug ?? (d.name ? `${d.name}-${d.tail}` : d.tail);
 
 export const validPath = (p: string) =>
   p.length > 0 &&
@@ -70,7 +79,8 @@ export async function appSettings(env: Env): Promise<AppSettings> {
     maxExpires: s.max_expires ?? "30d",
     isolateSpaces: s.isolate_spaces !== "0",
     maxSlugLength: Number(s.max_slug_length ?? 48),
-    idLength: Number(s.id_length ?? 12),
+    // A length saved before it had to leave room for a name reads as the most that does.
+    idLength: s.id_length ? Math.max(ID_MIN, Math.min(Number(s.id_length), Number(s.max_slug_length ?? 48) - 2)) : 12,
     viewStats: s.view_stats === "1",
     linkPreviews: s.link_previews === "1",
     credit: s.credit !== "0",
@@ -139,6 +149,8 @@ interface Settings {
   slug?: string | null;
   /** Readable words in front of the id: `/view/<name>-<id>`. The id stays the secret part, so no password is needed. */
   name?: string | null;
+  /** A new random part (id) for the doc, so every old link to it stops working. */
+  reroll?: boolean;
   password?: string | null;
   expires?: string | null;
   favorite?: boolean;
@@ -156,17 +168,17 @@ async function settingsColumns(env: Env, s: Settings, doc: Doc | null, caller: C
   if (typeof s.slug === "string") s.slug = s.slug.toLowerCase();
   if (typeof s.name === "string") s.name = s.name.toLowerCase();
   if (!isOpt(s.title, (v) => typeof v === "string" && v.length <= 200)) return json({ error: "title: up to 200 chars" }, 400);
-  const maxSlug = typeof s.slug === "string" || typeof s.name === "string" ? (await appSettings(env)).maxSlugLength : 0;
+  const app = typeof s.slug === "string" || typeof s.name === "string" || s.reroll ? await appSettings(env) : null;
+  const maxSlug = app?.maxSlugLength ?? 0;
   if (!isOpt(s.slug, (v) => typeof v === "string" && v.length >= 3 && v.length <= maxSlug && SLUG.test(v))) {
     return json({ error: `slug: 3 to ${maxSlug || "the allowed number of"} chars of a-z, 0-9 and -, not starting or ending with -` }, 400);
   }
-  // A name link `<name>-<id>` fits in the longest slug allowed, as a slug does.
-  const maxName = typeof s.name === "string" ? maxSlug - (doc?.id.length ?? (await appSettings(env)).idLength) - 1 : 0;
+  // A name link `<name>-<id>` fits in the longest slug allowed, as a slug does, with at least the shortest random part;
+  // a doc whose id leaves less room gets a new one below.
+  const maxName = typeof s.name === "string" ? maxSlug - app!.idLength - 1 : 0;
   if (!isOpt(s.name, (v) => typeof v === "string" && v.length <= maxName && SLUG.test(v))) {
-    return json({ error: `name: up to ${Math.max(maxName, 0)} chars of a-z, 0-9 and -, not starting or ending with -, so <name>-<id> fits in ${maxSlug}` }, 400);
+    return json({ error: `name: up to ${Math.max(maxName, 0)} chars of a-z, 0-9 and -, not starting or ending with -, so <name>-<random> fits in ${maxSlug}` }, 400);
   }
-  // An imported id may not be one docId() made, and findDoc finds only those at the end of a name link.
-  if (s.name && doc && !NAMEABLE_ID.test(doc.id)) return json({ error: "name: this doc's id can't end a name link; publish it again as a new doc" }, 400);
   if (!isOpt(s.password, (v) => typeof v === "string" && v.length >= 8 && v.length <= 256)) {
     return json({ error: "password: 8 to 256 chars" }, 400);
   }
@@ -186,6 +198,7 @@ async function settingsColumns(env: Env, s: Settings, doc: Doc | null, caller: C
       return json({ error: "space not found" }, 400);
     }
   }
+  if (s.reroll !== undefined && typeof s.reroll !== "boolean") return json({ error: "reroll: boolean" }, 400);
   // A key's own space's toggles hold through settings too: an expiry lets the sweep delete the doc, and a new password lets the key read it.
   if (caller && doc && !caller.canDelete && s.expires != null && expiresMs !== 0) {
     return json({ error: "keys in this space can't make docs expire; the owner can, from the dashboard" }, 403);
@@ -215,11 +228,16 @@ async function settingsColumns(env: Env, s: Settings, doc: Doc | null, caller: C
   const slug = "slug" in cols ? cols.slug : (doc?.slug ?? null);
   const hash = "password_hash" in cols ? cols.password_hash : (doc?.password_hash ?? null);
   if (slug && !hash) return json({ error: "a slug is guessable, so it needs a password" }, 400);
-  // A slug that ends like a name link to another doc would never open: findDoc prefers the doc that id names.
-  const slugTail = typeof cols.slug === "string" ? idOf(cols.slug) : null;
-  if (cols.slug && cols.slug !== doc?.slug && (await env.DB.prepare("SELECT 1 FROM docs WHERE id = ?1 OR slug = ?1 OR id = ?2").bind(cols.slug, slugTail).first())) {
+  // A slug that ends like another doc's name link, or equals its random part, would never open: findDoc prefers that doc.
+  const slugTail = typeof cols.slug === "string" ? tailOf(cols.slug) : null;
+  if (cols.slug && cols.slug !== doc?.slug && (await env.DB.prepare("SELECT 1 FROM docs WHERE id = ?1 OR slug = ?1 OR tail = ?1 OR tail = ?2").bind(cols.slug, slugTail).first())) {
     return json({ error: "slug is taken" }, 409);
   }
+  // A new random part: when asked, or when the current one can't end the new name within the longest slug. Like a new doc's, it
+  // fills what the name leaves, and never drops under the shortest random part. Old links stop working; the id stays.
+  const named = "name" in cols ? (cols.name as string | null) : (doc?.name ?? null);
+  const misfit = typeof cols.name === "string" && (!doc?.tail || !NAMEABLE_ID.test(doc.tail) || cols.name.length + 1 + doc.tail.length > maxSlug);
+  if (doc && (s.reroll || misfit)) cols.tail = docId(named ? Math.max(app!.idLength, maxSlug - named.length - 1) : app!.idLength);
   return cols;
 }
 
@@ -228,6 +246,7 @@ const updateStmt = (env: Env, id: string, cols: Record<string, unknown>) =>
 
 const docJson = (req: Request, d: Doc) => ({
   id: d.id,
+  tail: d.tail,
   slug: d.slug,
   name: d.name,
   title: d.title,
@@ -239,7 +258,7 @@ const docJson = (req: Request, d: Doc) => ({
   updatedAt: d.updated_at,
   space: d.space_id,
   project: d.project,
-  url: `${new URL(req.url).origin}/view/${d.slug ?? (d.name ? `${d.name}-${d.id}` : d.id)}`,
+  url: `${new URL(req.url).origin}/view/${linkOf(d)}`,
 });
 
 interface PushBody extends Settings {
@@ -361,7 +380,8 @@ export async function push(req: Request, env: Env, caller: Caller | null): Promi
   const manifest = await sha256Hex(files.map((f) => `${f.path}\t${f.sha256}`).sort().join("\n"));
   const now = Date.now();
   const app = doc ? null : await appSettings(env);
-  // A new doc with a name gets the rest of the longest slug as random chars; settingsColumns kept the name short enough for idLength.
+  // A new doc's random part starts as its id. With a name, it gets the rest of the longest slug (settingsColumns kept the name
+  // short enough for idLength), so the link is full length.
   const id = doc?.id ?? docId(typeof cols.name === "string" ? app!.maxSlugLength - cols.name.length - 1 : app!.idLength);
 
   const latest = doc && (await env.DB.prepare("SELECT manifest_hash FROM versions WHERE doc_id = ? AND n = ?").bind(id, doc.latest).first<{ manifest_hash: string }>());
@@ -382,7 +402,7 @@ export async function push(req: Request, env: Env, caller: Caller | null): Promi
     // Only into a space that still exists: no foreign key stops a doc landing in one deleted since the key was checked.
     // The dashboard's `space` setting, if any, moves it right after.
     stmts.push(
-      env.DB.prepare("INSERT INTO docs (id, title, latest, created_at, updated_at, space_id) SELECT ?1, ?2, 0, ?3, ?3, ?4 WHERE EXISTS (SELECT 1 FROM spaces WHERE id = ?4)").bind(
+      env.DB.prepare("INSERT INTO docs (id, tail, title, latest, created_at, updated_at, space_id) SELECT ?1, ?1, ?2, 0, ?3, ?3, ?4 WHERE EXISTS (SELECT 1 FROM spaces WHERE id = ?4)").bind(
         id,
         title,
         now,
@@ -417,7 +437,7 @@ export async function push(req: Request, env: Env, caller: Caller | null): Promi
   // No doc: it, or the space a new one was going into, was deleted meanwhile.
   if (!saved) return json({ error: "the doc or its space was deleted during this push; push again" }, 409);
   const out = docJson(req, saved);
-  return json({ ...out, version: saved.latest, versionUrl: `${new URL(req.url).origin}/view/${id}@${saved.latest}`, created });
+  return json({ ...out, version: saved.latest, versionUrl: `${out.url}@${saved.latest}`, created });
 }
 
 /** Streams the body into R2 through storeBlob. */
@@ -580,14 +600,14 @@ export async function bulkDocs(req: Request, env: Env, caller: Caller | null): P
   if (del && caller && !caller.canDelete) return json({ error: "keys in this space can't delete docs; the owner can, from the dashboard" }, 403);
 
   const refs = ids.map((r: string) => r.toLowerCase());
-  const named = refs.map(idOf);
+  const named = refs.map(tailOf);
   // One query for every doc, not one per doc: D1 limits queries per request.
   const { results: docs } = await env.DB.prepare(
-    "SELECT * FROM docs WHERE (id IN (SELECT value FROM json_each(?1)) OR id IN (SELECT value FROM json_each(?3)) OR slug IN (SELECT value FROM json_each(?1))) AND (?2 IS NULL OR space_id = ?2)",
+    "SELECT * FROM docs WHERE (id IN (SELECT value FROM json_each(?1)) OR tail IN (SELECT value FROM json_each(?1)) OR tail IN (SELECT value FROM json_each(?3)) OR slug IN (SELECT value FROM json_each(?1))) AND (?2 IS NULL OR space_id = ?2)",
   )
     .bind(JSON.stringify(refs), caller?.scope ?? null, JSON.stringify(named))
     .all<Doc>();
-  const missing = refs.filter((r, i) => !docs.some((d) => d.id === r || d.id === named[i] || d.slug === r));
+  const missing = refs.filter((r, i) => !docs.some((d) => d.id === r || d.tail === r || d.tail === named[i] || d.slug === r));
   if (missing.length) return json({ error: `not found: ${missing.join(", ")}` }, 404);
   const idsOf = (ds: Doc[]) => JSON.stringify(ds.map((d) => d.id));
 
