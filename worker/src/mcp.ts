@@ -16,7 +16,7 @@ const settings = {
   name: {
     type: ["string", "null"],
     description:
-      "Readable words for the link, e.g. q3-plan gives /view/q3-plan-<random>. No password needed: the random part stays in the link. Renaming keeps old links working, unless the new name doesn't fit the current random part: then it gets a new one. null removes it.",
+      "Readable words for the link, e.g. q3-plan gives /view/q3-plan-<random>. No password needed: the random part stays in the link. Renaming keeps old links working, unless the new name doesn't fit the current random part: then it gets a new one, so publish refuses it for an existing doc unless reroll is true (update_doc renames and re-rolls). Leave it out when publishing a new version: the doc keeps its name. null removes it.",
   },
   reroll: { type: "boolean", description: "true gives an existing doc a new random part: every old link to it, pinned versions too, stops working." },
   password: { type: ["string", "null"], description: "Readers must enter it (8+ characters). null removes it." },

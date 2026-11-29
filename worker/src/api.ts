@@ -359,6 +359,10 @@ export async function push(req: Request, env: Env, caller: Caller | null): Promi
   if (!doc && body.expires === undefined) body.expires = (await appSettings(env)).defaultExpires;
   const cols = await settingsColumns(env, body, doc, caller);
   if (cols instanceof Response) return cols;
+  // Adding a version never breaks links as a side effect: a new name that needs a new random part has to ask for one.
+  if (doc && "tail" in cols && !body.reroll) {
+    return json({ error: "name too long for this doc's current link; a new random part would break its old links: rename with shelf set --name (update_doc, PATCH), or push with reroll" }, 409);
+  }
 
   const shas = [...new Set(body.files.map((f) => f.sha256))];
   const heads = await Promise.all(shas.map((s) => env.BUCKET.head(`docs/${s}`)));
