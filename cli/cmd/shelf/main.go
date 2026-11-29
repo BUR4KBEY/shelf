@@ -42,7 +42,7 @@ Usage:
   shelf push <file|dir> [--name n] [--slug s] [--password p | --password-stdin]
                         [--expires 7d|never] [--title t] [--project p] [-m msg] [--new] [--json]
   shelf ls [--project p] [--json]
-  shelf set <ref> [--name n | --no-name] [--slug s | --no-slug] [--password p | --password-stdin | --no-password]
+  shelf set <ref> [--name n | --no-name] [--reroll] [--slug s | --no-slug] [--password p | --password-stdin | --no-password]
                   [--expires 7d|never] [--title t] [--project p] [--fav | --unfav] [--json]
   shelf rm <ref>
   shelf open <ref>
@@ -50,9 +50,11 @@ Usage:
   shelf version
   shelf help
 
-A ref is a doc id, slug or name link. --name q3-plan publishes at /view/q3-plan-<id>:
-readable, and no password is needed because the random id stays in the link; a new
-name keeps old links working. A --slug is guessable, so it needs a password.
+A ref is a doc id, slug or name link. --name q3-plan publishes at /view/q3-plan-<random>:
+readable, and no password is needed because the random part stays in the link. A new
+name keeps old links working while it fits beside the random part; a longer one, or
+--reroll, gives the doc a new random part and old links stop working (its id stays, so
+pushing the same path still updates it). A --slug is guessable, so it needs a password.
 
 --expires takes a duration in m, h, d or w, up to the owner's limit (30d unless
 changed in the dashboard); 0 or never means the link never expires. --project groups
@@ -327,6 +329,7 @@ type doc struct {
 	ID        string  `json:"id"`
 	Slug      *string `json:"slug"`
 	Name      *string `json:"name"`
+	Tail      string  `json:"tail"`
 	Title     *string `json:"title"`
 	Project   *string `json:"project"`
 	Locked    bool    `json:"locked"`
@@ -527,7 +530,7 @@ func ls(args []string) error {
 		if d.Slug != nil {
 			ref = *d.Slug
 		} else if d.Name != nil {
-			ref = *d.Name + "-" + d.ID
+			ref = *d.Name + "-" + d.Tail
 		}
 		if d.ExpiresAt != nil {
 			exp = time.UnixMilli(*d.ExpiresAt).Format(layout)
@@ -551,6 +554,7 @@ func set(args []string) error {
 	noSlug := fl.Bool("no-slug", false, "")
 	name := fl.String("name", "", "")
 	noName := fl.Bool("no-name", false, "")
+	reroll := fl.Bool("reroll", false, "")
 	fl.String("password", "", "")
 	fl.Bool("password-stdin", false, "")
 	noPassword := fl.Bool("no-password", false, "")
@@ -581,6 +585,9 @@ func set(args []string) error {
 	}
 	if *noName {
 		body["name"] = nil
+	}
+	if *reroll {
+		body["reroll"] = true
 	}
 	pw, ok, err := password(fl)
 	if err != nil {
