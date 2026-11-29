@@ -52,9 +52,10 @@ Usage:
 
 A ref is a doc id, slug or name link. --name q3-plan publishes at /view/q3-plan-<random>:
 readable, and no password is needed because the random part stays in the link. A new
-name keeps old links working while it fits beside the random part; a longer one, or
---reroll, gives the doc a new random part and old links stop working (its id stays, so
-pushing the same path still updates it). A --slug is guessable, so it needs a password.
+name keeps old links working while it fits beside the random part; with set, a longer
+one, or --reroll, gives the doc a new random part and old links stop working (its id
+stays, so pushing the same path still updates it). push refuses a longer name for an
+existing doc, so a new version never breaks a link. A --slug is guessable, so it needs a password.
 
 --expires takes a duration in m, h, d or w, up to the owner's limit (30d unless
 changed in the dashboard); 0 or never means the link never expires. --project groups
