@@ -272,8 +272,11 @@ describe("names", () => {
     expect(longer.tail).toMatch(/^[0-9a-z]{29}$/); // 48 - "a-much-longer-name-".length
     expect(longer.url).toHaveLength(`${BASE}/view/`.length + 48);
     expect((await get(`/view/memo-${rolled.tail}`)).status).toBe(404);
-    // A push that renames does the same, and keeps its versions.
-    const pushed = await publish({ "r.html": "v3" }, { ref: a.id, name: "an-even-longer-name-for-it" });
+    // A push renames only while the name fits; breaking old links takes reroll, or a rename on its own. Refused before any upload.
+    const refused = await pushManifest({ ref: a.id, name: "an-even-longer-name-for-it", files: [{ path: "r.html", sha256: await sha256Hex("v3") }] });
+    expect(refused.status).toBe(409);
+    expect(await (await get(`/view/a-much-longer-name-${longer.tail}`)).text()).toBe("v2");
+    const pushed = await publish({ "r.html": "v3" }, { ref: a.id, name: "an-even-longer-name-for-it", reroll: true });
     expect(pushed).toMatchObject({ id: a.id, version: 3 });
     expect(pushed.url).toHaveLength(`${BASE}/view/`.length + 48);
     expect((await patch(a.id, { reroll: "yes" })).status).toBe(400);
