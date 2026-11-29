@@ -11,9 +11,10 @@ RUN pm=$(node -p 'require("./package.json").packageManager') && tgz=$(npm pack -
   && echo "${pm#*+sha512.}  $tgz" | sha512sum -c - && npm install -g "./$tgz" && rm "$tgz" \
   && pnpm install --frozen-lockfile
 COPY . .
-# Settings → About shows the commit; the image has no .git, so CI passes it in.
+# Settings → About shows the version and commit; the image has no .git, so CI passes them in.
 ARG COMMIT
-RUN WORKERS_CI_COMMIT_SHA=$COMMIT pnpm run build
+ARG VERSION
+RUN WORKERS_CI_COMMIT_SHA=$COMMIT SHELF_VERSION=$VERSION pnpm run build
 
 # The server and everything it imports as one JS file.
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS bundle
