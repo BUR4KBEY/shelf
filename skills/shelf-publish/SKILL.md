@@ -43,9 +43,12 @@ and publish with curl as it describes.
    exactly this version. With `"created": false` the content was identical and
    no new version was made.
 
-To update the page later, push the same path again from the same machine. From
-another machine, use the same `--slug`, or run `shelf set`/`shelf push` with
-the doc id. Use `--new` only when the user wants a separate link.
+To update the page later, push the same path again from the same machine, and
+leave out `--name`: the doc keeps its name, and a longer one is refused because
+it would break the link the user already shared. Rename only when the user asks,
+with `shelf set <ref> --name`. From another machine, use the same `--slug`, or
+run `shelf set`/`shelf push` with the doc id. Use `--new` only when the user
+wants a separate link.
 
 ## Page rules (the server enforces these)
 
