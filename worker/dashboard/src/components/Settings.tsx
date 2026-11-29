@@ -78,8 +78,8 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
   const app = useLoad<AppSettings>("/settings").data;
   const maxExpires = app?.maxExpires;
   const maxSlug = app?.maxSlugLength ?? 48;
-  // `<name>-<id>` fits in the longest slug, so a long id leaves little or no room for a name.
-  const nameRoom = Math.max(maxSlug - d.id.length - 1, 0);
+  // A name fits beside at least the shortest random part. One that doesn't fit beside the current random part gets a new one on save.
+  const nameRoom = maxSlug - (app?.idLength ?? 12) - 1;
   // An empty amount keeps the current expiry; 0 means never.
   const [amount, setAmount] = useState("");
   const [unit, setUnit] = useState("d");
@@ -90,6 +90,8 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
   const [project, setProject] = useState(d.project ?? "");
   const [password, setPassword] = useState("");
   const [unlock, setUnlock] = useState(false);
+  const [reroll, setReroll] = useState(false);
+  const newLink = reroll || (!!name.trim() && name.trim() !== (d.name ?? "") && name.trim().length + 1 + d.tail.length > maxSlug);
   const [status, setStatus] = useState<{ text: string; error?: boolean }>({ text: "" });
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -100,6 +102,7 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
     if (title.trim() !== (d.title ?? "")) body.title = title.trim() || null;
     if (slug.trim() !== (d.slug ?? "")) body.slug = slug.trim() || null;
     if (name.trim() !== (d.name ?? "")) body.name = name.trim() || null;
+    if (reroll) body.reroll = true;
     if (password) body.password = password;
     else if (unlock) body.password = null;
     if (amount !== "") body.expires = Number(amount) === 0 ? null : `${amount}${unit}`;
@@ -113,6 +116,7 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
       toast.success("Settings saved");
       setPassword("");
       setUnlock(false);
+      setReroll(false);
       setSaving(false);
       setStatus({ text: "" });
       onChanged();
@@ -139,20 +143,25 @@ export function Settings({ d, onChanged, onDeleted }: { d: Doc; onChanged: () =>
         <Input id={`${id}title`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder={d.id} autoComplete="off" />
       </Field>
       <Field label="Link name" htmlFor={`${id}name`}>
-        {/* A label, so a click on the id after the words still focuses the input. */}
+        {/* A label, so a click on the random part after the words still focuses the input. */}
         <label htmlFor={`${id}name`} className="flex h-9 cursor-text items-center rounded-lg border border-input px-2.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 sm:h-8 dark:bg-input/30">
           <span className="shrink-0 text-base text-muted-foreground md:text-sm" aria-hidden>
             /view/
           </span>
-          <input id={`${id}name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={nameRoom} disabled={!nameRoom && !d.name} placeholder={nameRoom ? "q3-plan" : undefined} autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${id}name-hint`} style={{ width: `${name.length + 2}ch` }} className="h-full max-w-[75%] min-w-28 shrink-0 bg-transparent text-base outline-none placeholder:text-muted-foreground/70 disabled:cursor-not-allowed md:text-sm" />
-          <span className="min-w-0 flex-1 truncate text-base text-muted-foreground md:text-sm" aria-hidden>
-            -{d.id}
+          <input id={`${id}name`} value={name} onChange={(e) => setName(e.target.value)} maxLength={Math.max(nameRoom, 0)} placeholder="q3-plan" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${id}name-hint`} style={{ width: `${name.length + 2}ch` }} className="h-full max-w-[75%] min-w-28 shrink-0 bg-transparent text-base outline-none placeholder:text-muted-foreground/70 md:text-sm" />
+          <span className={cn("min-w-0 flex-1 truncate text-base text-muted-foreground md:text-sm", newLink && "italic")} aria-hidden>
+            -{newLink ? "new random part" : d.tail}
           </span>
         </label>
+        <Label className="font-normal">
+          <Switch checked={reroll} onCheckedChange={setReroll} />
+          New random part
+        </Label>
         <Hint id={`${id}name-hint`}>
-          {nameRoom
-            ? `Readable words in front of the random id. Up to ${nameRoom} lowercase letters, digits and hyphens, so the whole link fits the longest slug allowed. No password needed, and a new name keeps old links working.`
-            : `No room for a name: this doc's ${d.id.length}-character id already fills the longest slug allowed (${maxSlug}).`}
+          Readable words in front of the random part, up to {Math.max(nameRoom, 0)} lowercase letters, digits and hyphens. No password needed.{" "}
+          {newLink
+            ? "Saving gives the link a new random part that fills the rest of the longest slug, so every old link to this doc stops working."
+            : "A new name keeps old links working while it fits beside the current random part; a longer one gets a new random part."}
         </Hint>
       </Field>
       <Field label="Slug" htmlFor={`${id}slug`}>
