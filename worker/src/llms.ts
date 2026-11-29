@@ -40,7 +40,8 @@ The receipt has \`id\`, \`url\`, \`versionUrl\`, \`version\` and \`created\`. Gi
 A folder is a manifest with many paths and an \`index.html\`; pages link to each other with relative paths. Optional push fields:
 
 - \`ref\`: id, slug or name link (\`<name>-<id>\`) of an existing doc; the push becomes its next version. Use it to update a doc.
-- \`name\`: readable words for the link, e.g. \`q3-plan\` publishes at \`/view/q3-plan-<random>\`. \`a-z\`, \`0-9\` and \`-\`. The whole link is as long as the owner's longest slug (48 characters unless changed): the random part fills what the words leave, and never drops below the owner's minimum (12 unless changed), so keep names short. No password needed: the random part stays in the link. A new name changes the words; old links keep working. \`null\` removes it.
+- \`name\`: readable words for the link, e.g. \`q3-plan\` publishes at \`/view/q3-plan-<random>\`. \`a-z\`, \`0-9\` and \`-\`. The whole link is as long as the owner's longest slug (48 characters unless changed): the random part fills what the words leave, and never drops below the owner's minimum (12 unless changed), so keep names short. No password needed: the random part stays in the link. A new name changes the words and old links keep working, unless it doesn't fit the current random part: then the doc gets a new one, and old links stop working. \`null\` removes it.
+- \`reroll\`: \`true\` gives an existing doc a new random part (a new \`id\`), so every old link to it, pinned versions too, stops working.
 - \`slug\`: publish at \`/view/<slug>\`. A slug is guessable, so it requires a password.
 - \`password\`: readers must enter it (8+ characters). \`null\` removes it.
 - \`expires\`: \`30m\`, \`12h\`, \`7d\`, \`2w\`, up to the owner's limit (30 days unless changed); \`0\` or \`null\` for never. Left out, a new doc gets the owner's default.
@@ -78,7 +79,7 @@ curl -sS -H "Authorization: Bearer $KEY" -d '{"ids":["<ref>","<ref>"],"delete":t
 curl -sS -X PATCH -H "Authorization: Bearer $KEY" -d '{"versions":[1,2],"disabled":true}' ${origin}/api/docs/<ref>/versions
 \`\`\`
 
-PATCH takes \`slug\`, \`name\`, \`password\`, \`expires\`, \`title\`, \`project\` and \`favorite\`.
+PATCH takes \`slug\`, \`name\`, \`reroll\`, \`password\`, \`expires\`, \`title\`, \`project\` and \`favorite\`. A response with a new \`id\` (after \`reroll\`, or a name that needed one) means old links are gone: use the new \`url\` and \`id\` from then on.
 
 \`/api/docs/bulk\` acts on up to 200 docs at once, all or nothing: \`ids\` with \`"delete": true\`, or with \`expires\`, \`project\` and \`favorite\` to set on every one. If any doc isn't found, nothing changes.
 

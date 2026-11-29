@@ -15,8 +15,10 @@ const settings = {
   slug: { type: "string", description: "Publish at /view/<slug>. Requires a password." },
   name: {
     type: ["string", "null"],
-    description: "Readable words for the link, e.g. q3-plan gives /view/q3-plan-<id>. No password needed: the random id stays in the link. Renaming keeps old links working. null removes it.",
+    description:
+      "Readable words for the link, e.g. q3-plan gives /view/q3-plan-<random>. No password needed: the random part stays in the link. Renaming keeps old links working, unless the new name doesn't fit the current random part: then it gets a new one. null removes it.",
   },
+  reroll: { type: "boolean", description: "true gives an existing doc a new random part: every old link to it, pinned versions too, stops working." },
   password: { type: ["string", "null"], description: "Readers must enter it (8+ characters). null removes it." },
   expires: { type: ["string", "null"], description: "30m, 12h, 7d, 2w, up to the owner's limit; \"0\" or null for never." },
   title: { type: "string" },
@@ -77,7 +79,7 @@ const TOOLS = [
   { name: "get_doc", description: "A doc's settings and version history.", inputSchema: { type: "object", properties: { ref }, required: ["ref"] } },
   {
     name: "update_doc",
-    description: "Change a doc's slug, name, password, expiry, title, project or favorite flag.",
+    description: "Change a doc's slug, name, password, expiry, title, project or favorite flag, or re-roll the random part of its link.",
     inputSchema: { type: "object", properties: { ref, ...settings, favorite: { type: "boolean" } }, required: ["ref"] },
   },
   { name: "delete_doc", description: "Delete a doc and every version of it.", inputSchema: { type: "object", properties: { ref }, required: ["ref"] } },

@@ -89,6 +89,7 @@ export async function exportShelf(env: Env, space: string | null, passwords: boo
     const manifest = (docs.results as Doc[]).map((d) => ({
       id: d.id,
       slug: d.slug,
+      tail: d.tail,
       name: d.name,
       title: d.title,
       locked: d.password_hash !== null,
@@ -156,6 +157,8 @@ type ImportVersion = { n: number; message: string | null; keyId: string | null; 
 type ImportDoc = {
   id: string;
   slug: string | null;
+  /** Missing in backups made before random parts could be re-rolled: it was the id. */
+  tail?: string;
   /** Missing in backups made before names existed. */
   name?: string | null;
   title: string | null;
@@ -182,7 +185,9 @@ function docProblem(d: ImportDoc): string | null {
   if (!d || typeof d !== "object" || typeof d.id !== "string" || !DOC_ID.test(d.id)) return "a doc has a bad id";
   const at = `doc ${d.id}`;
   if (d.slug !== null && !(typeof d.slug === "string" && d.slug.length >= 3 && d.slug.length <= SLUG_LIMIT && SLUG.test(d.slug))) return `${at}: bad slug`;
-  if (!(d.name === undefined || d.name === null || (typeof d.name === "string" && d.name.length + 1 + d.id.length <= SLUG_LIMIT && SLUG.test(d.name) && NAMEABLE_ID.test(d.id)))) return `${at}: bad name`;
+  if (d.tail !== undefined && !(typeof d.tail === "string" && DOC_ID.test(d.tail))) return `${at}: bad random part`;
+  const tail = d.tail ?? d.id;
+  if (!(d.name === undefined || d.name === null || (typeof d.name === "string" && d.name.length + 1 + tail.length <= SLUG_LIMIT && SLUG.test(d.name) && NAMEABLE_ID.test(tail)))) return `${at}: bad name`;
   if (d.title !== null && !text(d.title, 200)) return `${at}: bad title`;
   if (typeof d.locked !== "boolean" || typeof d.favorite !== "boolean") return `${at}: locked and favorite must be booleans`;
   if (d.passwordHash !== undefined) {
@@ -213,15 +218,17 @@ function docProblem(d: ImportDoc): string | null {
   return null;
 }
 
-/** The ids and slugs among `refs` that a doc on the shelf already uses, as an id or a slug: either would make a link ambiguous. */
+/** The refs among `refs` that a doc on the shelf already uses, as an id, a random part or a slug: any would make a link ambiguous. */
 async function takenRefs(env: Env, refs: string[]): Promise<Set<string>> {
-  const { results } = await env.DB.prepare("SELECT id, slug FROM docs WHERE id IN (SELECT value FROM json_each(?1)) OR slug IN (SELECT value FROM json_each(?1))")
+  const { results } = await env.DB.prepare(
+    "SELECT id, tail, slug FROM docs WHERE id IN (SELECT value FROM json_each(?1)) OR tail IN (SELECT value FROM json_each(?1)) OR slug IN (SELECT value FROM json_each(?1))",
+  )
     .bind(JSON.stringify(refs))
-    .all<{ id: string; slug: string | null }>();
-  return new Set(results.flatMap((r) => [r.id, r.slug ?? ""]).filter(Boolean));
+    .all<{ id: string; tail: string | null; slug: string | null }>();
+  return new Set(results.flatMap((r) => [r.id, r.tail ?? "", r.slug ?? ""]).filter(Boolean));
 }
 
-const refsOf = (docs: ImportDoc[]) => docs.flatMap((d) => (d.slug ? [d.id, d.slug] : [d.id]));
+const refsOf = (docs: ImportDoc[]) => docs.flatMap((d) => [d.id, d.tail ?? d.id, ...(d.slug ? [d.slug] : [])]);
 const shasOf = (docs: ImportDoc[]) => [...new Set(docs.flatMap((d) => d.versions.flatMap((v) => v.files.map((f) => f.sha256))))];
 
 /**
@@ -240,7 +247,7 @@ export async function importCheck(req: Request, env: Env): Promise<Response> {
   const shas = shasOf(body.docs);
   const { results } = await env.DB.prepare("SELECT DISTINCT sha256 FROM files WHERE sha256 IN (SELECT value FROM json_each(?))").bind(JSON.stringify(shas)).all<{ sha256: string }>();
   const known = new Set(results.map((r) => r.sha256));
-  return json({ conflicts: body.docs.filter((d) => taken.has(d.id) || (d.slug && taken.has(d.slug))).map((d) => d.id), missing: shas.filter((s) => !known.has(s)) });
+  return json({ conflicts: body.docs.filter((d) => taken.has(d.id) || taken.has(d.tail ?? d.id) || (d.slug && taken.has(d.slug))).map((d) => d.id), missing: shas.filter((s) => !known.has(s)) });
 }
 
 /**
@@ -310,14 +317,17 @@ export async function importShelf(req: Request, env: Env): Promise<Response> {
   const { idLength } = await appSettings(env);
   const out = { imported: [] as string[], copied: [] as { from: string; to: string }[], skipped: [] as string[], needPassword: [] as string[] };
   for (const d of body.docs) {
-    const clash = taken.has(d.id) || (d.slug !== null && taken.has(d.slug));
+    const own = d.tail ?? d.id;
+    const clash = taken.has(d.id) || taken.has(own) || (d.slug !== null && taken.has(d.slug));
     if (clash && !copies.has(d.id)) {
       out.skipped.push(d.id);
       continue;
     }
     const id = taken.has(d.id) ? docId(idLength) : d.id;
+    const tail = taken.has(own) ? id : own;
     const slug = d.slug !== null && !taken.has(d.slug) ? d.slug : null;
     taken.add(id);
+    taken.add(tail);
     if (slug) taken.add(slug);
     let hash = d.passwordHash ?? null;
     if (d.locked && !hash) {
@@ -336,11 +346,12 @@ export async function importShelf(req: Request, env: Env): Promise<Response> {
         }),
     );
     stmts.push(
-      env.DB.prepare("INSERT INTO docs (id, slug, name, title, password_hash, favorite, expires_at, latest, created_at, updated_at, space_id, project) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(
+      env.DB.prepare("INSERT INTO docs (id, tail, slug, name, title, password_hash, favorite, expires_at, latest, created_at, updated_at, space_id, project) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(
         id,
+        tail,
         slug,
-        // A copy's new id may be longer, so its name goes if `<name>-<id>` would no longer fit.
-        d.name && d.name.length + 1 + id.length <= SLUG_LIMIT ? d.name : null,
+        // A copy's new random part may be longer, so its name goes if `<name>-<tail>` would no longer fit.
+        d.name && d.name.length + 1 + tail.length <= SLUG_LIMIT ? d.name : null,
         d.title,
         hash,
         d.favorite ? 1 : 0,

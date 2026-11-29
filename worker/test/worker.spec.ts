@@ -247,9 +247,36 @@ describe("names", () => {
     // Readers would get `a` there, never the slug's doc.
     const b = await publish({ "s.html": "slugged" });
     expect((await patch(b.id, { slug: `fake-${a.id}`, password: "hunter22" })).status).toBe(409);
-    // An imported id that docId() didn't make can't end a name link.
-    await env.DB.prepare("INSERT INTO docs (id, latest, created_at, updated_at) VALUES ('old-id', 0, 0, 0)").run();
-    expect((await patch("old-id", { name: "plan" })).status).toBe(400);
+    // An imported id that docId() didn't make can't end a name link, so naming the doc gives it a random part that can.
+    await env.DB.prepare("INSERT INTO docs (id, tail, latest, created_at, updated_at) VALUES ('old-id', 'old-id', 0, 0, 0)").run();
+    const old = (await (await patch("old-id", { name: "plan" })).json()) as { tail: string; url: string };
+    expect(old.tail).toMatch(/^[0-9a-z]{43}$/); // 48 - "plan-".length
+    expect(old.url).toBe(`${BASE}/view/plan-${old.tail}`);
+  });
+
+  it("re-rolls the random part on request, or when a new name doesn't fit it, and retires every old reader link", async () => {
+    const a = await publish({ "r.html": "v1" }, { name: "plan" });
+    await publish({ "r.html": "v2" }, { ref: a.id });
+    const rolled = (await (await patch(a.id, { reroll: true })).json()) as { id: string; tail: string; url: string };
+    expect(rolled.id).toBe(a.id); // API keys, the CLI's saved mappings and the dashboard keep the id
+    expect(rolled.tail).not.toBe(a.id);
+    expect(rolled.tail).toMatch(/^[0-9a-z]{43}$/); // 48 - "plan-".length
+    expect(await (await get(`/view/plan-${rolled.tail}`)).text()).toBe("v2");
+    expect(await (await get(`/view/plan-${rolled.tail}@1`)).text()).toBe("v1");
+    for (const old of [`/view/plan-${a.id}`, `/view/${a.id}`, `/view/${a.id}@1`]) expect((await get(old)).status).toBe(404);
+    expect((await api(`/api/docs/${a.id}`)).status).toBe(200);
+
+    // Renaming keeps the random part while the name fits beside it, and re-rolls it, full length again, when it doesn't.
+    expect(await (await patch(a.id, { name: "memo" })).json()).toMatchObject({ tail: rolled.tail });
+    const longer = (await (await patch(a.id, { name: "a-much-longer-name" })).json()) as { tail: string; url: string };
+    expect(longer.tail).toMatch(/^[0-9a-z]{29}$/); // 48 - "a-much-longer-name-".length
+    expect(longer.url).toHaveLength(`${BASE}/view/`.length + 48);
+    expect((await get(`/view/memo-${rolled.tail}`)).status).toBe(404);
+    // A push that renames does the same, and keeps its versions.
+    const pushed = await publish({ "r.html": "v3" }, { ref: a.id, name: "an-even-longer-name-for-it" });
+    expect(pushed).toMatchObject({ id: a.id, version: 3 });
+    expect(pushed.url).toHaveLength(`${BASE}/view/`.length + 48);
+    expect((await patch(a.id, { reroll: "yes" })).status).toBe(400);
   });
 });
 
