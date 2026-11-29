@@ -2,8 +2,8 @@
 
 | URL | Serves |
 |---|---|
-| `/view/<id-or-slug>` | The latest version. Ids and slugs ignore case. A folder redirects to `/view/<ref>/` so relative links work. |
-| `/view/<name>-<id>` | The same doc as `/view/<id>`: the words are for people and are never checked, so a link keeps working after the doc gets a new name. |
+| `/view/<random>` or `/view/<slug>` | The latest version. A doc's random part starts as its id. Both ignore case. A folder redirects to `/view/<ref>/` so relative links work. |
+| `/view/<name>-<random>` | The words are for people and are never checked: the random part alone picks the doc, so a link keeps working after the doc gets a new name. When its owner re-rolls the random part, every old link (pinned versions too) answers 404. |
 | `/view/<ref>@3` | Version 3, pinned. A version its owner turned off answers 410 here, and the doc's own link keeps serving the current version. |
 | `/view/<ref>/guide` | `guide.html` in a folder; `/docs/` serves `docs/index.html`. |
 | `?raw` | Markdown source instead of the rendered page. |
