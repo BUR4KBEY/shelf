@@ -67,6 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.target.outputs.sha }}
+          fetch-depth: 0 # tags and history, for the version Settings → About shows
           # PR code runs with the Cloudflare token; don't hand it a GitHub one in .git/config too.
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
