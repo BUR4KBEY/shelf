@@ -6,7 +6,7 @@ import { join } from "node:path";
 import migrations from "shelf:migrations";
 import { sameString } from "../src/auth";
 import worker from "../src/index";
-import { LOCK_ICON, cardPage, localPath } from "../src/page";
+import { LOCK_ICON, cardPage, localPath, passwordField } from "../src/page";
 import { escapeHtml, hex, ipKey, sha256Hex } from "../src/util";
 import { d1, loadSecret, openDb, r2, rateLimit, removeTempFiles, rotateSecret } from "./store";
 
@@ -70,8 +70,7 @@ const safeNext = (next: unknown, req: Request) => localPath(next, new URL(req.ur
 
 function signInPage(req: Request, status: number, next: string, error = ""): Response {
   const card = `${LOCK_ICON}<div><h1>Sign in</h1><p>Enter the password this shelf was started with (SHELF_PASSWORD).</p></div>
-<form method="post" action="/login"><label>Password
-<input name="password" type="password" autocomplete="current-password" autofocus required${error ? ' aria-invalid="true" aria-describedby="error"' : ""}></label>
+<form method="post" action="/login">${passwordField(error)}
 <input type="hidden" name="next" value="${escapeHtml(next)}">${error ? `<p id="error" class="error" role="alert">${escapeHtml(error)}</p>` : ""}<button>Sign in</button></form>`;
   return cardPage(req, status, "Sign in", card, { formAction: "'self'", back: `/login?next=${encodeURIComponent(next)}` });
 }
