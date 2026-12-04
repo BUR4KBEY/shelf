@@ -100,6 +100,10 @@ input,button{height:2.25rem;border-radius:.5rem;font:inherit}
 input{width:100%;padding:0 .625rem;border:1px solid var(--input);background:transparent;color:var(--foreground);font-size:1rem}
 input:focus-visible{border-color:var(--ring)}
 input[aria-invalid]{border-color:var(--destructive)}
+.field{display:grid;gap:.375rem}.pw{position:relative}.pw input{padding-right:2.5rem}
+.reveal{position:absolute;top:0;right:0;display:grid;place-items:center;width:2.5rem;background:transparent;color:var(--muted-foreground)}
+.reveal:hover{opacity:1;color:var(--foreground)}.reveal svg{width:1.125rem;height:1.125rem}
+.reveal[aria-pressed=true] .eye,.reveal[aria-pressed=false] .eye-off{display:none}
 button{border:0;background:var(--primary);color:var(--primary-foreground);font-weight:600;cursor:pointer}
 button:hover{opacity:.85}
 .error{color:var(--destructive);font-weight:600}
@@ -113,6 +117,12 @@ const svg = (paths: string) =>
   `<span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg></span>`;
 export const LOCK_ICON = svg('<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>');
 const MISSING_ICON = svg('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m14.5 12.5-5 5"/><path d="m9.5 12.5 5 5"/>');
+const eye = (cls: string, paths: string) => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+/** The password input of the sign-in and unlock forms, with an eye button that shows what was typed (Lucide's "eye" and "eye-off"). */
+export const passwordField = (error: string) => `<div class="field"><label for="password">Password</label><div class="pw">
+<input id="password" name="password" type="password" autocomplete="current-password" autofocus required${error ? ' aria-invalid="true" aria-describedby="error"' : ""}>
+<button type="button" class="reveal" aria-label="Show password" aria-pressed="false" aria-controls="password">${eye("eye", '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>')}${eye("eye-off", '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>')}</button></div></div>`;
+const REVEAL_JS = `document.querySelector(".reveal")?.addEventListener("click",e=>{const b=e.currentTarget,i=document.getElementById("password"),show=i.type==="password";i.type=show?"text":"password";b.setAttribute("aria-pressed",show);i.focus()})`;
 
 const THEMES = ["system", "light", "dark"];
 /** `value` when it is one of `allowed`'s keys, else "": a cookie or query parameter never reaches the page unchecked. */
@@ -158,7 +168,7 @@ export function cardPage(req: Request, status: number, title: string, card: stri
   const html = `<!doctype html><html lang="en"${themeAttr(req)}><head><meta charset="utf-8">${darkReaderScript(nonce)}<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/favicon.svg?${icon}" type="image/svg+xml"><title>${escapeHtml(title)} · shelf</title>
 <style>${BASE_CSS}
 ${CARD_CSS}</style></head>
-<body><main><header><p class="mark">shelf</p><nav class="theme" aria-label="Theme">${links}</nav></header><div class="card">${card}</div>${foot && `<p class="foot">${foot}</p>`}</main></body></html>`;
+<body><main><header><p class="mark">shelf</p><nav class="theme" aria-label="Theme">${links}</nav></header><div class="card">${card}</div>${foot && `<p class="foot">${foot}</p>`}</main><script nonce="${nonce}">${REVEAL_JS}</script></body></html>`;
   return new Response(html, {
     status,
     headers: {

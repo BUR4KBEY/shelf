@@ -1,7 +1,7 @@
 import { marked } from "marked";
 import { type Doc, appSettings, findDoc } from "./api";
 import { sameString, unlockToken, verifyPassword } from "./auth";
-import { CREDIT_BADGE, LOCK_ICON, MD_CSS, cardPage, darkReaderScript, notFound, notice, themeAttr } from "./page";
+import { CREDIT_BADGE, LOCK_ICON, MD_CSS, cardPage, darkReaderScript, notFound, notice, passwordField, themeAttr } from "./page";
 import { escapeHtml, ipKey, sha256Hex } from "./util";
 
 // Server-side type policy by extension; client-sent types are ignored.
@@ -71,8 +71,7 @@ async function recordView(req: Request, env: Env, doc: Doc, n: number): Promise<
 /** Our own page, not user content: no sandbox, so the form can submit. */
 function lockedPage(req: Request, status: number, ref: string, next: string, error = ""): Response {
   const card = `${LOCK_ICON}<div><h1>This doc is locked</h1><p>Enter its password to read it.</p></div>
-<form method="post" action="/view/${escapeHtml(ref)}/unlock"><label>Password
-<input name="password" type="password" autocomplete="current-password" autofocus required${error ? ' aria-invalid="true" aria-describedby="error"' : ""}></label>
+<form method="post" action="/view/${escapeHtml(ref)}/unlock">${passwordField(error)}
 <input type="hidden" name="next" value="${escapeHtml(next)}">${error ? `<p id="error" class="error" role="alert">${escapeHtml(error)}</p>` : ""}<button>Open doc</button></form>`;
   const foot = `Your doc? <a href="/dashboard/open${escapeHtml(next.slice("/view".length))}">Open it from the dashboard</a>`;
   return cardPage(req, status, "Locked", card, { foot, formAction: "'self'", back: next });
