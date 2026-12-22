@@ -2,7 +2,7 @@
 # Build from worker/: `docker build -t shelf .`. See the README, "Self-host with Docker".
 
 # The dashboard, built into src/dashboard.html. Platform-independent output, so it builds on the host's own arch.
-FROM --platform=$BUILDPLATFORM node:26-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS dashboard
+FROM --platform=$BUILDPLATFORM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS dashboard
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # pnpm only if its tarball matches packageManager's sha512: npm install alone ignores that hash.
