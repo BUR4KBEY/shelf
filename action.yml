@@ -1,0 +1,94 @@
+name: Publish to shelf
+description: Publish a file or folder to your shelf server, and add a version to it whenever it changes
+inputs:
+  url:
+    description: Your shelf server, such as https://shelf.example.com
+    required: true
+  key:
+    description: An API key for the space the doc is in. Pass it from a secret.
+    required: true
+  path:
+    description: The file to publish, or a folder with an index.html
+    required: true
+  name:
+    description: The doc's link name, such as q3-plan. Published the first time, updated after that. Use this or ref.
+  ref:
+    description: A doc that exists already, by id, slug or name link. Use this or name.
+  expires:
+    description: When the link expires, counted from each run, such as 30d, or never. Left out, updates keep the doc's expiry.
+  message:
+    description: The version's note in the doc's history
+    default: ${{ github.repository }}@${{ github.sha }}
+outputs:
+  url:
+    description: The doc's link
+    value: ${{ steps.push.outputs.url }}
+  version-url:
+    description: The link pinned to this version
+    value: ${{ steps.push.outputs.version-url }}
+  version:
+    description: The doc's version number
+    value: ${{ steps.push.outputs.version }}
+  created:
+    description: false when the content was unchanged, so no version was added
+    value: ${{ steps.push.outputs.created }}
+runs:
+  using: composite
+  steps:
+    - id: push
+      shell: bash
+      env:
+        SHELF_URL: ${{ inputs.url }}
+        SHELF_KEY: ${{ inputs.key }}
+        DOC_PATH: ${{ inputs.path }}
+        NAME: ${{ inputs.name }}
+        REF: ${{ inputs.ref }}
+        EXPIRES: ${{ inputs.expires }}
+        MESSAGE: ${{ inputs.message }}
+        ACTION_REF: ${{ github.action_ref }}
+        # A self-hosted runner's own `shelf login` stays out of it, and a service without HOME works.
+        XDG_CONFIG_HOME: ${{ runner.temp }}
+      # Only bash, curl and tar, so it runs on a bare self-hosted runner; macOS has bash 3.2.
+      run: |
+        fail() { echo "::error::$1"; exit 1; }
+        # GitHub doesn't enforce required inputs, and an empty path would mean the whole workspace.
+        [[ -n $DOC_PATH ]] || fail "The path input is empty."
+        if [[ -n $NAME && -z $REF ]]; then doc=(--name "$NAME" --by-name)
+        elif [[ -n $REF && -z $NAME ]]; then doc=(--ref "$REF")
+        else fail "Set either the name input or the ref input."; fi
+        if [[ -n $EXPIRES ]]; then doc+=(--expires "$EXPIRES"); fi
+
+        # shelf's own CI sets SHELF_CLI to test a CLI that isn't released yet.
+        if [[ -z ${SHELF_CLI:-} ]]; then
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Linux-X64) build=linux_amd64 ;;
+            Linux-ARM64) build=linux_arm64 ;;
+            Linux-ARM) build=linux_armv7 ;;
+            macOS-X64) build=darwin_amd64 ;;
+            macOS-ARM64) build=darwin_arm64 ;;
+            *) fail "No shelf CLI for $RUNNER_OS $RUNNER_ARCH: use a Linux or macOS runner." ;;
+          esac
+          releases=https://github.com/BUR4KBEY/shelf/releases
+          # The CLI released with the action's tag; a branch or commit has none, so it gets the latest.
+          tag=$ACTION_REF
+          if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            tag=$(curl -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' "$releases/latest")
+            tag=${tag##*/}
+          fi
+          dir=$(mktemp -d "$RUNNER_TEMP/shelf-cli.XXXXXX")
+          curl -fsSL --retry 3 -o "$dir/shelf.tar.gz" "$releases/download/$tag/shelf_${tag#v}_$build.tar.gz" || fail "Could not download the shelf CLI $tag."
+          tar -xzf "$dir/shelf.tar.gz" -C "$dir" shelf
+          SHELF_CLI=$dir/shelf
+        fi
+
+        receipt=$("$SHELF_CLI" push "${doc[@]}" -m "$MESSAGE" --json -- "$DOC_PATH")
+        field() { [[ $receipt =~ \"$1\":\"?([^\",}]+) ]] && echo "${BASH_REMATCH[1]}"; }
+        version=$(field version) created=$(field created)
+        {
+          echo "url=$(field url)"
+          echo "version-url=$(field versionUrl)"
+          echo "version=$version"
+          echo "created=$created"
+        } >> "$GITHUB_OUTPUT"
+        # Not the link: whoever has it can open the doc, and a public repo's logs are public.
+        if [[ $created == true ]]; then echo "Published version $version."; else echo "Unchanged: still version $version."; fi
