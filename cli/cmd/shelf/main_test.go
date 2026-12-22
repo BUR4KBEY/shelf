@@ -113,6 +113,88 @@ func TestPushNameKeepsMappedDoc(t *testing.T) {
 	}
 }
 
+// --ref beats the mapped doc, and a ref that is empty or finds nothing never publishes a new doc.
+func TestPushRef(t *testing.T) {
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sent = append(sent, string(b))
+		if strings.Contains(string(b), `"ref":"gone"`) {
+			http.Error(w, `{"error":"doc not found"}`, http.StatusNotFound)
+			return
+		}
+		w.Write([]byte(`{"id":"abc","url":"https://s/view/abc","version":1,"versionUrl":"https://s/view/abc@1","created":true}`))
+	}))
+	defer srv.Close()
+	testEnv(t, srv)
+	doc := filepath.Join(t.TempDir(), "a.md")
+	if err := os.WriteFile(doc, []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args   []string
+		ok     bool
+		pushes int
+	}{
+		{[]string{doc}, true, 1},
+		{[]string{doc, "--ref", "other"}, true, 1},
+		{[]string{doc, "--ref", "gone"}, false, 1},
+		{[]string{doc, "--ref", ""}, false, 0},
+		{[]string{doc, "--ref", "other", "--new"}, false, 0},
+	} {
+		sent = nil
+		_, err := captureStdout(t, func() error { return push(tc.args) })
+		if (err == nil) != tc.ok || len(sent) != tc.pushes {
+			t.Errorf("push %q: err = %v, sent %q; want ok %v, %d push(es)", tc.args[1:], err, sent, tc.ok, tc.pushes)
+		}
+		if len(tc.args) == 3 && len(sent) == 1 && !strings.Contains(sent[0], `"ref":"`+tc.args[2]+`"`) {
+			t.Errorf("push %q sent %s; want that ref", tc.args[1:], sent[0])
+		}
+	}
+}
+
+// --by-name updates the one doc with that name, publishes it when there is none, and never guesses between two.
+func TestPushByName(t *testing.T) {
+	var docs, sent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			io.WriteString(w, docs)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		sent = string(b)
+		w.Write([]byte(`{"id":"mapped","url":"https://s/view/abc","version":1,"versionUrl":"https://s/view/abc@1","created":true}`))
+	}))
+	defer srv.Close()
+	testEnv(t, srv)
+	file := filepath.Join(t.TempDir(), "a.md")
+	if err := os.WriteFile(file, []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Leaves a mapping for the path, which --by-name must ignore.
+	if _, err := captureStdout(t, func() error { return push([]string{file}) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		docs, name, want, not string
+	}{
+		{`[{"id":"x","name":"other"},{"id":"y","name":null}]`, "q3-plan", `"name":"q3-plan"`, `"ref"`},
+		{`[{"id":"x","name":"other"},{"id":"y","name":"q3-plan"}]`, "Q3-Plan", `"ref":"y"`, `"name"`},
+		{`[{"id":"x","name":"q3-plan"},{"id":"y","name":"q3-plan"}]`, "q3-plan", "", ""},
+		{`[]`, "", "", ""},
+	} {
+		docs, sent = tc.docs, ""
+		_, err := captureStdout(t, func() error { return push([]string{file, "--by-name", "--name", tc.name}) })
+		if tc.want == "" {
+			if err == nil || sent != "" {
+				t.Errorf("name %q in %s: err = %v, sent %s; want an error and no push", tc.name, tc.docs, err, sent)
+			}
+		} else if err != nil || !strings.Contains(sent, tc.want) || strings.Contains(sent, tc.not) {
+			t.Errorf("name %q in %s: err = %v, sent %s; want %s and no %s", tc.name, tc.docs, err, sent, tc.want, tc.not)
+		}
+	}
+}
+
 func TestManifestRefusesSymlinkOutside(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	secret := filepath.Join(outside, "id_rsa")

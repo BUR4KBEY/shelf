@@ -40,7 +40,7 @@ const usage = `shelf shares files and folders from your own shelf server.
 Usage:
   shelf login
   shelf push <file|dir> [--name n] [--slug s] [--password p | --password-stdin]
-                        [--expires 7d|never] [--title t] [--project p] [-m msg] [--new] [--json]
+                        [--expires 7d|never] [--title t] [--project p] [-m msg] [--new | --ref r | --by-name] [--json]
   shelf ls [--project p] [--json]
   shelf set <ref> [--name n | --no-name] [--reroll] [--slug s | --no-slug] [--password p | --password-stdin | --no-password]
                   [--expires 7d|never] [--title t] [--project p] [--fav | --unfav] [--json]
@@ -56,6 +56,10 @@ name keeps old links working while it fits beside the random part; with set, a l
 one, or --reroll, gives the doc a new random part and old links stop working (its id
 stays, so pushing the same path still updates it). push refuses a longer name for an
 existing doc, so a new version never breaks a link. A --slug is guessable, so it needs a password.
+
+push remembers which doc a path belongs to on this machine. Elsewhere, such as in CI,
+--ref names the doc that gets the new version, and fails if it doesn't exist. --by-name
+updates the doc that has the --name you give, or publishes it if there is none yet.
 
 --expires takes a duration in m, h, d or w, up to the owner's limit (30d unless
 changed in the dashboard); 0 or never means the link never expires. --project groups
@@ -394,10 +398,23 @@ func push(args []string) error {
 	project := fl.String("project", "", "")
 	msg := fl.String("m", "", "")
 	isNew := fl.Bool("new", false, "")
+	ref := fl.String("ref", "", "")
+	byName := fl.Bool("by-name", false, "")
 	asJSON := fl.Bool("json", false, "")
 	pos, err := parse(fl, args, 1)
 	if err != nil {
 		return err
+	}
+	given := setFlags(fl)
+	if given["ref"] && *isNew || *byName && (given["ref"] || *isNew || given["slug"]) {
+		return errors.New("conflicting flags: use one of --new, --ref and --by-name, and --by-name without --slug")
+	}
+	if *byName && *name == "" {
+		return errors.New("--by-name needs a --name")
+	}
+	// The server reads an empty ref as none and would publish a new doc.
+	if given["ref"] && *ref == "" {
+		return errors.New("--ref is empty")
 	}
 	c, err := loadConfig()
 	if err != nil {
@@ -412,7 +429,6 @@ func push(args []string) error {
 		return err
 	}
 
-	given := setFlags(fl)
 	body := map[string]any{"files": files}
 	if given["slug"] {
 		body["slug"] = *slug
@@ -442,10 +458,23 @@ func push(args []string) error {
 	if err != nil {
 		return err
 	}
-	if !*isNew && !given["slug"] {
+	mapped := false
+	if given["ref"] {
+		body["ref"] = *ref
+	} else if *byName {
+		id, err := c.findByName(*name)
+		if err != nil {
+			return err
+		}
+		if id != "" {
+			body["ref"] = id
+			delete(body, "name")
+		}
+	} else if !*isNew && !given["slug"] {
 		var m struct{ ID string }
 		if b, err := os.ReadFile(mapPath); err == nil && json.Unmarshal(b, &m) == nil && m.ID != "" {
 			body["ref"] = m.ID
+			mapped = true
 		}
 	}
 
@@ -458,9 +487,10 @@ func push(args []string) error {
 		raw, d, err = pushManifest(c, body, files)
 		// The mapped doc was deleted on the server: forget it and push as a new doc.
 		var he *httpError
-		if body["ref"] != nil && errors.As(err, &he) && he.code == http.StatusNotFound {
+		if mapped && errors.As(err, &he) && he.code == http.StatusNotFound {
 			os.Remove(mapPath)
 			delete(body, "ref")
+			mapped = false
 			continue
 		}
 		break
@@ -489,6 +519,30 @@ func push(args []string) error {
 	}
 	fmt.Println("pinned:", clean(d.VersionURL))
 	return nil
+}
+
+// findByName returns the id of the only doc with that name, or "" when there is none.
+func (c config) findByName(name string) (string, error) {
+	raw, err := c.do("GET", "/api/docs", nil)
+	if err != nil {
+		return "", err
+	}
+	var docs []doc
+	if err := json.Unmarshal(raw, &docs); err != nil {
+		return "", fmt.Errorf("bad docs response: %w", err)
+	}
+	id := ""
+	for _, d := range docs {
+		if d.Name == nil || !strings.EqualFold(*d.Name, name) {
+			continue
+		}
+		// Names aren't unique: guessing could overwrite the wrong doc.
+		if id != "" {
+			return "", fmt.Errorf("more than one doc is named %q; pick one with --ref (see shelf ls)", name)
+		}
+		id = d.ID
+	}
+	return id, nil
 }
 
 func ls(args []string) error {
