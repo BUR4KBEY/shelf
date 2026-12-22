@@ -99,6 +99,7 @@ Setup for each client: [docs/agents.md](docs/agents.md).
 
 **Sharing**
 - Publish a file or a whole folder and get a link. Publishing again adds a version under the same link.
+- A [GitHub Action](docs/github-action.md) that publishes a doc from your repo and adds a version whenever it changes.
 - Passwords, expiry dates, readable links (no password needed) and favorites.
 - Optional view statistics, and link previews in Slack, Discord, iMessage and other chat apps.
 
@@ -147,6 +148,7 @@ More on the CLI: [docs/cli.md](docs/cli.md).
 | [Deploy](docs/deploy.md) | Cloudflare and Docker setup, Cloudflare Access, the first API key |
 | [Agents](docs/agents.md) | MCP, `llms.txt` and skills, with setup for each client |
 | [CLI](docs/cli.md) | Install and commands |
+| [GitHub Action](docs/github-action.md) | Keeping a shared doc up to date from a repo |
 | [HTTP API](docs/api.md) | Publishing and managing docs with curl |
 | [Dashboard](docs/dashboard.md) | Every dashboard feature in detail |
 | [What readers get](docs/readers.md) | URLs, passwords, sandboxing and file types |

@@ -59,6 +59,51 @@ jobs:
           up
           test "$(curl -s -b jar -o /dev/null -w '%{http_code}' localhost:8080/dashboard/api/docs)" = 200
           test "$(docker exec shelf stat -c %a /data/session.key)" = 600
+      # The action (action.yml) publishes a named doc once and then updates it, and never publishes one for a ref that
+      # doesn't exist. It runs this commit's CLI, since the one it would download is an older release.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.3
+          cache: false
+      - id: doc
+        run: |
+          go build -C ../cli -o "$RUNNER_TEMP/shelf-ci" ./cmd/shelf
+          echo "SHELF_CLI=$RUNNER_TEMP/shelf-ci" >> "$GITHUB_ENV"
+          key=$(curl -sf -b jar -H 'origin: http://localhost:8080' -d '{"name":"ci"}' localhost:8080/dashboard/api/keys | jq -re .key)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - id: first
+        uses: ./
+        with:
+          url: http://localhost:8080
+          key: ${{ steps.doc.outputs.key }}
+          name: ci-doc
+          path: LICENSE
+      - id: publish
+        uses: ./
+        with:
+          url: http://localhost:8080
+          key: ${{ steps.doc.outputs.key }}
+          name: ci-doc
+          path: README.md
+          expires: 30d
+      - id: gone
+        continue-on-error: true
+        uses: ./
+        with:
+          url: http://localhost:8080
+          key: ${{ steps.doc.outputs.key }}
+          ref: no-such-doc
+          path: README.md
+      - env:
+          FIRST: ${{ steps.first.outputs.version }}
+          VERSION: ${{ steps.publish.outputs.version }}
+          CREATED: ${{ steps.publish.outputs.created }}
+          DOC_URL: ${{ steps.publish.outputs.url }}
+          GONE: ${{ steps.gone.outcome }}
+        run: |
+          test "$FIRST $VERSION $CREATED $GONE" = "1 2 true failure"
+          curl -sf "$DOC_URL" > /dev/null
+          curl -sf -b jar localhost:8080/dashboard/api/docs | jq -e 'length == 1 and .[0].expiresAt != null'
       - if: failure()
         run: docker logs shelf
 
